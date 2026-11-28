@@ -448,6 +448,10 @@ GPU job at a time, and keeps room for the voice service he speaks through.
 - Each job is recorded as his (`by: vector`) and never asks for `--cloud`.
 - He cancels only his own jobs.
 - Results land in `~/Pictures/bromigos/lab/<kind>/`, with a notification.
+- His terminal may read what your coding agents are doing: `bromigos lab tasks`, on its own
+  or as `tasks show TASK`, with `--json`, `--all`, `--width N`, `--repo OWNER/NAME` or
+  `--url URL`. Every other word after `tasks` is refused, so he can't start, stop or change
+  the agents' work from there.
 
 Changing the lab itself stays yours. That means deploying, restarting, loading or
 unloading models, power, provisioning, and where AI runs.

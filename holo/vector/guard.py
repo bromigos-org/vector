@@ -256,6 +256,51 @@ LAB_READS = {"status", "doctor", "help", "--help", "-h", "dashboard", "tui"}
 LAB_MODEL_READS = {"list", "recommend", "plan", "pick", "tiers", "check", "upgrades", "refresh"}   # the model catalog reads
 LAB_JOB_READS = {"list", "watch", "logs"}
 LAB_MEDIA_READS = {"search", "status", "upcoming", "recent", "calendar", "library"}   # bromigos lab media: changes are tools
+LAB_TASKS_REFUSAL = ("bromigos lab tasks is for reading what the coding agents are doing: on its own or as "
+                     "`tasks show TASK`, with --json, --all, --width N, --repo OWNER/NAME or --url URL and nothing "
+                     "else. Starting, stopping or changing the agents' work is Sir's to do")
+_DIGITS = re.compile(r"[0-9]+")
+
+
+def _lab_tasks(words):
+    """-> a refusal unless the words after `bromigos lab tasks` are exactly a read.
+
+    Every word must be one this function knows; anything else is refused (`--`, a lone `-`, a
+    flag that isn't listed or is shortened, a flag without its value, a sub-verb other than
+    `show`, a second task). It is stricter than the command's own parser on purpose: his
+    terminal never has to pass everything the command takes, only never something that isn't
+    a read."""
+    rest, i = [], 0
+    while i < len(words):
+        w = words[i]
+        if w in ("--json", "--all"):
+            i += 1
+        elif w.startswith("--width="):
+            if not _DIGITS.fullmatch(w[len("--width="):]):
+                return LAB_TASKS_REFUSAL
+            i += 1
+        elif w == "--width":
+            if i + 1 >= len(words) or not _DIGITS.fullmatch(words[i + 1]):
+                return LAB_TASKS_REFUSAL
+            i += 2
+        elif w.startswith(("--repo=", "--url=")):
+            if not w.split("=", 1)[1]:
+                return LAB_TASKS_REFUSAL
+            i += 1
+        elif w in ("--repo", "--url"):
+            if i + 1 >= len(words) or not words[i + 1] or words[i + 1].startswith("-"):
+                return LAB_TASKS_REFUSAL
+            i += 2
+        elif not w or w.startswith("-"):
+            return LAB_TASKS_REFUSAL
+        else:
+            rest.append(w)
+            i += 1
+    if not rest:
+        return None
+    if len(rest) == 2 and rest[0] == "show" and rest[1] != "show":
+        return None
+    return LAB_TASKS_REFUSAL
 
 
 def _lab_switch(words):
@@ -275,6 +320,12 @@ def _lab_switch(words):
         elif b == "bromigos" and words[i + 1:i + 3] == ["setup", "homelab"]:
             return "bromigos setup homelab rewrites homelab.toml, where his homelab tools reach: Sir runs it"
         else:
+            continue
+        if rest[:1] == ["tasks"]:
+            # the agents' tasks: its own strict check, before anything reads flags loosely
+            why = _lab_tasks(rest[1:])
+            if why:
+                return why
             continue
         args = [x for x in rest if not x.startswith("-")]
         verb = args[0] if args else "dashboard"
