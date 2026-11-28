@@ -9,6 +9,28 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
+## [0.1.6] - 2026-11-28
+<!-- release: 0.1.6-rc1 -->
+
+Release candidate v0.1.6-rc1.
+
+Since v0.1.5. Released with bromigOS 0.1.6 (its notes: bromigOS's manual, What's new).
+
+### Added
+
+- The local voice — Qwen3-TTS 0.6B on the NVIDIA card, Parakeet on the processor, out of the way of games (#13) ([b150244](https://github.com/bromigos-org/vector/commit/b15024412e0b0f6db403c199f70668a557867398))
+- Guard: VECTOR's terminal may read the lab's agent tasks (bromigos lab tasks) (#16) ([e466097](https://github.com/bromigos-org/vector/commit/e466097bf57015a54a441faa39ec18c09905ea2f))
+
+### Fixed
+
+- Docs_search with repo "dotfiles" searches the dotfiles (#10) ([8c1cd6f](https://github.com/bromigos-org/vector/commit/8c1cd6ff130451ea456dd2d70224b51998c7c63f))
+- Test-media checks the MCP lists wherever it runs, CI included (#11) ([cced7e6](https://github.com/bromigos-org/vector/commit/cced7e62c726285f49c94738639d87e816576ae1))
+- Packages build again (launcher entry keyword) (#14) ([6601d93](https://github.com/bromigos-org/vector/commit/6601d93c51405c8e271242cf6731cf41abf00cdb))
+
+### Docs
+
+- docs: the repository is public, and test-shell.py isn't an offline test (#12) ([f459a3a](https://github.com/bromigos-org/vector/commit/f459a3a9adddd2860c130b8b4f25db9fa3e6d11d))
+
 ## [0.1.5] - 2026-11-08
 <!-- release: 0.1.5 -->
 
