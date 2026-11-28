@@ -301,9 +301,10 @@ def _lab_tasks(words):
     return None
 
 
-def _lab_switch(words):
+def _lab_switch(words, line=None):
     """-> a refusal for a `bromigos lab …` (or `bromigos-lab …`) that would change the lab,
-    where his work runs or what it costs; None for the reads and for his own tools' way in."""
+    where his work runs or what it costs; None for the reads and for his own tools' way in.
+    line: the command line as typed, when the caller has it (the tasks read needs it)."""
     for i, w in enumerate(words):
         b = os.path.basename(w)
         if (b == "bromigos-live" and words[i+1:i+4] == ['tv','channel','remove']) or \
@@ -321,9 +322,13 @@ def _lab_switch(words):
             continue
         if rest[:1] == ["tasks"]:
             # The agents' tasks: its own strict check, before anything reads flags loosely, and
-            # only as the whole command line. Behind anything else (xargs, a pipe, `cd x &&`,
-            # an interpreter) words can reach the command that this never sees.
-            why = LAB_TASKS_REFUSAL if i else _lab_tasks(rest[1:])
+            # only as the whole command line: the line as typed, split on blanks, must be these
+            # very words. Behind anything else (xargs, a pipe, `cd x &&`, an interpreter) words
+            # can reach the command that this never sees, and what does not show up as a word
+            # at all (a `PATH=… ` in front, a redirect, `;`, a comment) fails the comparison.
+            # Without the line as typed there is nothing to compare: refused.
+            whole = i == 0 and line is not None and line.split() == list(words)
+            why = _lab_tasks(rest[1:]) if whole else LAB_TASKS_REFUSAL
             if why:
                 return why
             continue
@@ -451,7 +456,7 @@ def check_command(words, joined, cwd=None, command=None):
     why = _ext_switch(words)
     if why:
         return why
-    why = _lab_switch(words)
+    why = _lab_switch(words, command)
     if why:
         return why
     why = _visual_write(words, joined)

@@ -110,18 +110,24 @@ TASKS_REFUSE = ["tasks add fix the header", "tasks start my-org/app#12", "tasks 
                 "tasks --url {u,add,fix-the-header}", "tasks --repo {o/n,stop,my-org/app#12}", "tasks --url $X",
                 "tasks --url=$X", 'tasks --url "$@"', "tasks --url *", "tasks --url $(<show)", "tasks --repo ~/x",
                 "tasks --url http://status.example/v1/feed?business=a&b=c", "tasks --repo a\\ b"]
+def typed(cmd):
+    """As his terminal hands a command over: its words, and the line as typed (the tasks read needs it)."""
+    return guard.check_command(cmd.split(), cmd, command=cmd)
+
+
 for spell in ("bromigos lab ", "bromigos-lab ", "/usr/lib/bromigos/bin/bromigos-lab "):
     for c in TASKS_ALLOW:
-        why = refused(spell + c)
+        why = typed(spell + c)
         ok(not why, f"allowed: {spell}{c}", why or "")
+        ok(refused(spell + c) == guard.LAB_TASKS_REFUSAL, f"refused without the line as typed: {spell}{c}")
     for c in TASKS_REFUSE:
-        why = refused(spell + c)
+        why = typed(spell + c)
         ok(why == guard.LAB_TASKS_REFUSAL, f"refused, in the tasks rule's own words: {spell}{c}", why or "allowed")
 # only as the whole command line: behind anything else, words can reach the command unseen
 for c in ("echo add x | xargs bromigos lab tasks", "xargs bromigos lab tasks --url u", "cd /tmp && bromigos lab tasks",
           "timeout 5 bromigos lab tasks", "env X=1 bromigos lab tasks", "python3 /usr/lib/bromigos/bin/bromigos-lab tasks",
           "bromigos lab status && bromigos lab tasks"):
-    why = refused(c)
+    why = typed(c)
     ok(why == guard.LAB_TASKS_REFUSAL, f"refused, in the tasks rule's own words: {c}", why or "allowed")
 # a flag before the verb is not the form the rule knows: refused like any verb that isn't a read
 for c in ("bromigos lab --json tasks", "bromigos lab --json tasks add x"):
@@ -143,7 +149,13 @@ for c in ("bromigos lab tasks --url {u,add,fix-the-header}", "bromigos lab tasks
           "echo u add x | xargs bromigos lab tasks --url", "bromigos lab tasks add fix the header",
           "bromigos lab tasks stop my-org/app#12", "bromigos lab tasks; bromigos lab deploy x",
           "bromigos lab status; bromigos lab tasks", "bromigos lab tasks; bromigos lab tasks add x",
-          "bromigos lab tasks --json | jq .", "bromigos lab tasks --repo=--cloud"):
+          "bromigos lab tasks --json | jq .", "bromigos lab tasks --repo=--cloud",
+          # what never shows up as a word: the line as typed must be the command's words and nothing else
+          "PATH=/tmp/x:$PATH bromigos lab tasks", "FOO=bar bromigos lab tasks", "GH_HOST=example.org bromigos lab tasks --repo o/n",
+          "bromigos lab tasks --repo ; true", "bromigos lab tasks --url && true", "bromigos lab tasks --url | cat",
+          "bromigos lab tasks --repo <<<add", "{ bromigos lab tasks --url ; } | cat", "bromigos lab tasks 2>&1",
+          "bromigos lab tasks &", "! bromigos lab tasks", "( bromigos lab tasks )", "bromigos lab tasks # note",
+          "bromigos lab tasks; X=1"):
     try:
         shell.check(c)
         ok(False, f"his terminal refuses: {c}", "allowed")

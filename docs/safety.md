@@ -449,10 +449,11 @@ GPU job at a time, and keeps room for the voice service he speaks through.
 - He cancels only his own jobs.
 - Results land in `~/Pictures/bromigos/lab/<kind>/`, with a notification.
 - His terminal may read what your coding agents are doing: `bromigos lab tasks`, with
-  `--json`, `--all`, `--width N`, `--repo OWNER/NAME` or `--url URL`, as the whole command
-  line and with plain values. Anything else after `tasks` is refused, and so is the command
-  behind a pipe, `xargs`, `&&` or another program, where words could reach it unseen. This
-  is one layer, like the rest of the terminal's rules: it reads the command line as text.
+  `--json`, `--all`, `--width N`, `--repo OWNER/NAME` or `--url URL` and plain values. The
+  line he types must be that command and nothing else: with anything in front of it, after
+  it or around it (a variable, a pipe, `xargs`, `&&`, a redirect, another program) it is
+  refused. This is one layer, like the rest of the terminal's rules: it reads the command
+  line as text.
 
 Changing the lab itself stays yours. That means deploying, restarting, loading or
 unloading models, power, provisioning, and where AI runs.
