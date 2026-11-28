@@ -322,12 +322,14 @@ def _lab_switch(words, line=None):
             continue
         if rest[:1] == ["tasks"]:
             # The agents' tasks: its own strict check, before anything reads flags loosely, and
-            # only as the whole command line: the line as typed, split on blanks, must be these
-            # very words. Behind anything else (xargs, a pipe, `cd x &&`, an interpreter) words
-            # can reach the command that this never sees, and what does not show up as a word
-            # at all (a `PATH=… ` in front, a redirect, `;`, a comment) fails the comparison.
-            # Without the line as typed there is nothing to compare: refused.
-            whole = i == 0 and line is not None and line.split() == list(words)
+            # only as the whole command line: the line as typed, split on single spaces, must
+            # be these very words. Behind anything else (xargs, a pipe, `cd x &&`, an
+            # interpreter) words can reach the command that this never sees, and what does not
+            # show up as a word at all (a `PATH=… ` in front, a redirect, `;`, a comment) fails
+            # the comparison. A newline or a tab inside the line fails it too: to the shell a
+            # newline starts another command. Without the line as typed there is nothing to
+            # compare: refused.
+            whole = i == 0 and line is not None and line.strip().split(" ") == list(words)
             why = _lab_tasks(rest[1:]) if whole else LAB_TASKS_REFUSAL
             if why:
                 return why

@@ -115,6 +115,11 @@ def typed(cmd):
     return guard.check_command(cmd.split(), cmd, command=cmd)
 
 
+def typed_words(cmd):
+    """The same, for a line with blanks at its ends: the words are what a shell would see."""
+    return guard.check_command(cmd.split(), cmd, command=cmd)
+
+
 for spell in ("bromigos lab ", "bromigos-lab ", "/usr/lib/bromigos/bin/bromigos-lab "):
     for c in TASKS_ALLOW:
         why = typed(spell + c)
@@ -123,6 +128,8 @@ for spell in ("bromigos lab ", "bromigos-lab ", "/usr/lib/bromigos/bin/bromigos-
     for c in TASKS_REFUSE:
         why = typed(spell + c)
         ok(why == guard.LAB_TASKS_REFUSAL, f"refused, in the tasks rule's own words: {spell}{c}", why or "allowed")
+for c in ("bromigos lab tasks\n", " bromigos lab tasks --json "):
+    ok(not typed_words(c), f"allowed with blanks at its ends: {c!r}")
 # only as the whole command line: behind anything else, words can reach the command unseen
 for c in ("echo add x | xargs bromigos lab tasks", "xargs bromigos lab tasks --url u", "cd /tmp && bromigos lab tasks",
           "timeout 5 bromigos lab tasks", "env X=1 bromigos lab tasks", "python3 /usr/lib/bromigos/bin/bromigos-lab tasks",
@@ -155,7 +162,10 @@ for c in ("bromigos lab tasks --url {u,add,fix-the-header}", "bromigos lab tasks
           "bromigos lab tasks --repo ; true", "bromigos lab tasks --url && true", "bromigos lab tasks --url | cat",
           "bromigos lab tasks --repo <<<add", "{ bromigos lab tasks --url ; } | cat", "bromigos lab tasks 2>&1",
           "bromigos lab tasks &", "! bromigos lab tasks", "( bromigos lab tasks )", "bromigos lab tasks # note",
-          "bromigos lab tasks; X=1"):
+          "bromigos lab tasks; X=1",
+          # a newline is a new command to the shell, and a tab is not a single space
+          "bromigos lab tasks --repo\ntrue", "bromigos lab tasks --url\nu", "bromigos lab tasks\n--json",
+          "bromigos lab\ntasks", "bromigos lab tasks\t--json", "bromigos  lab tasks"):
     try:
         shell.check(c)
         ok(False, f"his terminal refuses: {c}", "allowed")
