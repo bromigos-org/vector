@@ -28,7 +28,7 @@ extensions' checkouts and the ledger are read-only to him (WRITE_LOCKED: refused
 check_command, read-only in his sandbox) — the ledger is what the sentinel trusts.
 
 bromigOS's lab console (`bromigos lab`, _lab_switch): his terminal reads it (status, doctor,
-models, the job list) and refuses what changes the lab, where AI runs or what it costs
+models, the job list, the coding agents' tasks: _lab_tasks) and refuses what changes the lab, where AI runs or what it costs
 (target switches, connect, model load/unload/add/remove, deploy, restart, power, provision,
 --cloud); his jobs go through his lab tools (lab.py). The queue's state is WRITE_LOCKED, and
 the lab's settings file (~/.config/bromigos/lab.toml: the model planner, the upgrade policy
@@ -256,51 +256,49 @@ LAB_READS = {"status", "doctor", "help", "--help", "-h", "dashboard", "tui"}
 LAB_MODEL_READS = {"list", "recommend", "plan", "pick", "tiers", "check", "upgrades", "refresh"}   # the model catalog reads
 LAB_JOB_READS = {"list", "watch", "logs"}
 LAB_MEDIA_READS = {"search", "status", "upcoming", "recent", "calendar", "library"}   # bromigos lab media: changes are tools
-LAB_TASKS_REFUSAL = ("bromigos lab tasks is for reading what the coding agents are doing: on its own or as "
-                     "`tasks show TASK`, with --json, --all, --width N, --repo OWNER/NAME or --url URL and nothing "
-                     "else. Starting, stopping or changing the agents' work is Sir's to do")
-_DIGITS = re.compile(r"[0-9]+")
+LAB_TASKS_REFUSAL = ("bromigos lab tasks is for reading what the coding agents are doing: the command on its own, "
+                     "with --json, --all, --width N, --repo OWNER/NAME or --url URL and nothing else on the line. "
+                     "Starting, stopping or changing the agents' work is Sir's to do")
+_WIDTH = re.compile(r"[0-9]{1,4}")
+# A value the shell cannot turn into more words or other words: no $, braces, quotes, globs,
+# spaces or backslashes, and it starts with a letter or a digit (so it is never a flag).
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:#@%+,=-]*")
 
 
 def _lab_tasks(words):
     """-> a refusal unless the words after `bromigos lab tasks` are exactly a read.
 
-    Every word must be one this function knows; anything else is refused (`--`, a lone `-`, a
-    flag that isn't listed or is shortened, a flag without its value, a sub-verb other than
-    `show`, a second task). It is stricter than the command's own parser on purpose: his
-    terminal never has to pass everything the command takes, only never something that isn't
-    a read."""
-    rest, i = [], 0
+    Every word must be one this function knows; anything else is refused: a sub-verb (the
+    command takes none today; `add`, `start`, `stop` and the like are what this keeps out when
+    it gains them), `--`, a lone `-`, a flag that isn't listed or is shortened, a flag without
+    its value, any other word. A value must be plain text (_PLAIN): his command line runs in a
+    shell, which would turn `{a,add,x}`, `$X`, `"$@"` or `*` into words this never saw. It is
+    stricter than the command's own parser on purpose: his terminal never has to pass
+    everything the command takes, only never something that isn't a read."""
+    i = 0
     while i < len(words):
         w = words[i]
         if w in ("--json", "--all"):
             i += 1
         elif w.startswith("--width="):
-            if not _DIGITS.fullmatch(w[len("--width="):]):
+            if not _WIDTH.fullmatch(w[len("--width="):]):
                 return LAB_TASKS_REFUSAL
             i += 1
         elif w == "--width":
-            if i + 1 >= len(words) or not _DIGITS.fullmatch(words[i + 1]):
+            if i + 1 >= len(words) or not _WIDTH.fullmatch(words[i + 1]):
                 return LAB_TASKS_REFUSAL
             i += 2
         elif w.startswith(("--repo=", "--url=")):
-            if not w.split("=", 1)[1]:
+            if not _PLAIN.fullmatch(w.split("=", 1)[1]):
                 return LAB_TASKS_REFUSAL
             i += 1
         elif w in ("--repo", "--url"):
-            if i + 1 >= len(words) or not words[i + 1] or words[i + 1].startswith("-"):
+            if i + 1 >= len(words) or not _PLAIN.fullmatch(words[i + 1]):
                 return LAB_TASKS_REFUSAL
             i += 2
-        elif not w or w.startswith("-"):
-            return LAB_TASKS_REFUSAL
         else:
-            rest.append(w)
-            i += 1
-    if not rest:
-        return None
-    if len(rest) == 2 and rest[0] == "show" and rest[1] != "show":
-        return None
-    return LAB_TASKS_REFUSAL
+            return LAB_TASKS_REFUSAL
+    return None
 
 
 def _lab_switch(words):
@@ -322,8 +320,10 @@ def _lab_switch(words):
         else:
             continue
         if rest[:1] == ["tasks"]:
-            # the agents' tasks: its own strict check, before anything reads flags loosely
-            why = _lab_tasks(rest[1:])
+            # The agents' tasks: its own strict check, before anything reads flags loosely, and
+            # only as the whole command line. Behind anything else (xargs, a pipe, `cd x &&`,
+            # an interpreter) words can reach the command that this never sees.
+            why = LAB_TASKS_REFUSAL if i else _lab_tasks(rest[1:])
             if why:
                 return why
             continue
