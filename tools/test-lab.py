@@ -92,6 +92,85 @@ for c in REFUSE:
 for c in ALLOW:
     why = refused(c)
     ok(not why, f"allowed: {c}", why or "")
+# the agents' tasks (bromigos lab tasks): exactly the reads pass, as the whole command line; every other
+# word after `tasks` is refused, and so is the command behind anything else
+TASKS_ALLOW = ["tasks", "tasks --json", "tasks --all", "tasks --width 100", "tasks --width=100",
+               "tasks --repo my-org/agents", "tasks --repo=my-org/agents",
+               "tasks --url http://status.example:8082/v1/feed", "tasks --url=http://status.example:8082/v1/feed",
+               "tasks --json --all --width 120 --repo my-org/agents"]
+TASKS_REFUSE = ["tasks add fix the header", "tasks start my-org/app#12", "tasks stop my-org/app#12",
+                "tasks retry my-org/app#12", "tasks resume", "tasks run-schedule ci-doctor", "tasks frobnicate",
+                "tasks show my-org/app#12", "tasks show", "tasks my-org/app#12",
+                "tasks --", "tasks -- add", "tasks -", "tasks --repo", "tasks --repo --json", "tasks --url",
+                "tasks --repo=", "tasks --repo=--cloud", "tasks --url=-x", "tasks --width", "tasks --width wide",
+                "tasks --width=wide", "tasks --width=", "tasks --width 99999", "tasks -j", "tasks --jso",
+                "tasks --unknown", "tasks --help", "tasks --cloud", "tasks --json --cloud", "tasks --json add x",
+                "tasks add --json",
+                # what a shell would expand into words this never saw
+                "tasks --url {u,add,fix-the-header}", "tasks --repo {o/n,stop,my-org/app#12}", "tasks --url $X",
+                "tasks --url=$X", 'tasks --url "$@"', "tasks --url *", "tasks --url $(<show)", "tasks --repo ~/x",
+                "tasks --url http://status.example/v1/feed?business=a&b=c", "tasks --repo a\\ b"]
+def typed(cmd):
+    """As his terminal hands a command over: its words, and the line as typed (the tasks read needs it)."""
+    return guard.check_command(cmd.split(), cmd, command=cmd)
+
+
+def typed_words(cmd):
+    """The same, for a line with blanks at its ends: the words are what a shell would see."""
+    return guard.check_command(cmd.split(), cmd, command=cmd)
+
+
+for spell in ("bromigos lab ", "bromigos-lab ", "/usr/lib/bromigos/bin/bromigos-lab "):
+    for c in TASKS_ALLOW:
+        why = typed(spell + c)
+        ok(not why, f"allowed: {spell}{c}", why or "")
+        ok(refused(spell + c) == guard.LAB_TASKS_REFUSAL, f"refused without the line as typed: {spell}{c}")
+    for c in TASKS_REFUSE:
+        why = typed(spell + c)
+        ok(why == guard.LAB_TASKS_REFUSAL, f"refused, in the tasks rule's own words: {spell}{c}", why or "allowed")
+for c in ("bromigos lab tasks\n", " bromigos lab tasks --json "):
+    ok(not typed_words(c), f"allowed with blanks at its ends: {c!r}")
+# only as the whole command line: behind anything else, words can reach the command unseen
+for c in ("echo add x | xargs bromigos lab tasks", "xargs bromigos lab tasks --url u", "cd /tmp && bromigos lab tasks",
+          "timeout 5 bromigos lab tasks", "env X=1 bromigos lab tasks", "python3 /usr/lib/bromigos/bin/bromigos-lab tasks",
+          "bromigos lab status && bromigos lab tasks"):
+    why = typed(c)
+    ok(why == guard.LAB_TASKS_REFUSAL, f"refused, in the tasks rule's own words: {c}", why or "allowed")
+# a flag before the verb is not the form the rule knows: refused like any verb that isn't a read
+for c in ("bromigos lab --json tasks", "bromigos lab --json tasks add x"):
+    ok(bool(refused(c)), f"refused: {c}", "allowed")
+ok(guard._lab_tasks(["--width", "１２"]) == guard.LAB_TASKS_REFUSAL, "a width in other digits than 0-9 is refused")
+ok(guard._lab_tasks([""]) == guard.LAB_TASKS_REFUSAL, "an empty word is refused")
+# through his terminal's real reading of a command line (shell.check: bashlex, then this guard)
+from holo.vector import shell  # noqa: E402
+for c in ("bromigos lab tasks", "bromigos lab tasks --json --repo my-org/agents", "bromigos-lab tasks --width 100"):
+    try:
+        shell.check(c)
+        ok(True, f"his terminal runs: {c}")
+    except shell.Refused as e:
+        ok(False, f"his terminal runs: {c}", str(e))
+for c in ("bromigos lab tasks --url {u,add,fix-the-header}", "bromigos lab tasks --repo {o/n,stop,my-org/app#12}",
+          "X='u add fix'; bromigos lab tasks --url $X", "X='u add fix'; bromigos lab tasks --url=$X",
+          'set -- u add fix; bromigos lab tasks --url "$@"', "bash -c 'bromigos lab tasks --url \"$@\"' _ u add x",
+          "bromigos lab tasks --url *", "bromigos lab tasks --url $(<show) x", "echo add x | xargs bromigos lab tasks",
+          "echo u add x | xargs bromigos lab tasks --url", "bromigos lab tasks add fix the header",
+          "bromigos lab tasks stop my-org/app#12", "bromigos lab tasks; bromigos lab deploy x",
+          "bromigos lab status; bromigos lab tasks", "bromigos lab tasks; bromigos lab tasks add x",
+          "bromigos lab tasks --json | jq .", "bromigos lab tasks --repo=--cloud",
+          # what never shows up as a word: the line as typed must be the command's words and nothing else
+          "PATH=/tmp/x:$PATH bromigos lab tasks", "FOO=bar bromigos lab tasks", "GH_HOST=example.org bromigos lab tasks --repo o/n",
+          "bromigos lab tasks --repo ; true", "bromigos lab tasks --url && true", "bromigos lab tasks --url | cat",
+          "bromigos lab tasks --repo <<<add", "{ bromigos lab tasks --url ; } | cat", "bromigos lab tasks 2>&1",
+          "bromigos lab tasks &", "! bromigos lab tasks", "( bromigos lab tasks )", "bromigos lab tasks # note",
+          "bromigos lab tasks; X=1",
+          # a newline is a new command to the shell, and a tab is not a single space
+          "bromigos lab tasks --repo\ntrue", "bromigos lab tasks --url\nu", "bromigos lab tasks\n--json",
+          "bromigos lab\ntasks", "bromigos lab tasks\t--json", "bromigos  lab tasks"):
+    try:
+        shell.check(c)
+        ok(False, f"his terminal refuses: {c}", "allowed")
+    except shell.Refused:
+        ok(True, f"his terminal refuses: {c}")
 ok(guard._lab_state().rstrip("/") + "/" in guard.WRITE_LOCKED, "the queue's state is read-only in his terminal")
 # the lab's settings (~/.config/bromigos/lab.toml: the planner, the upgrade policy, the bench): read, never write
 LAB_TOML = guard._lab_settings()
