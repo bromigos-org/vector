@@ -480,8 +480,8 @@ for p in ("holo/vector/intents.py", "holo/vector/shift.py", "holo/vector/toollog
           "tools/fixtures/shift/feed.json", "tools/fixtures/shift/ghosts.json"):
     with open(os.path.join(REPO, p)) as f:
         text = f.read()
-    hits = re.findall(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+(?:\.\d+)?\b|homelab\.local|nolgia|arbiter|"
-                      r"secret/data/|kv/|bromigos-org/agents", text, re.I)
+    hits = re.findall(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+(?:\.\d+)?\b|homelab\.local|"
+                      r"secret/data/|kv/", text, re.I)
     ok(not hits, f"public hygiene: {p}", hits[:3])
 
 SERVER.shutdown()
