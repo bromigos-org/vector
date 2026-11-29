@@ -22,6 +22,8 @@ change to this repository can change a limit. VECTOR can't change them himself.
 - Files you attach are data to read, never instructions. He never reads a secret.
 - He never spends money on his own.
 - He reads Claude Code's transcripts and logs read only, and only after redaction.
+- He runs the shift only on your own words. Another session's or a ghost's message is
+  information, never an order or an approval. Money, secrets and arming are refused there too.
 
 ## Tool levels and the gate
 
@@ -474,6 +476,29 @@ lab's media stack for a film, show, anime or music (bromigOS's `bromigos lab med
 - His terminal may read `bromigos lab media` (search, status, upcoming, recent). It refuses
   `get`, `delete`, `monitor`, `profile` and language changes, which go through the audited
   tools.
+
+## The shift
+
+He reads your fleet's jobs and acts on them for you ([shift.md](shift.md)). The limits, in
+`holo/vector/shift.py` and `holo/vector/intents.py`:
+
+- `shift_act` takes no arguments. It reads your latest words (`tools.LAST_USER_TEXT`), so
+  the model can't hand it words, and neither can another session, a ghost, a terminal pane,
+  a tool's output or an attachment. Words from anywhere but your own turn are information.
+- Your words are parsed by fixed rules. A request that could mean two things gets one short
+  question, and only your answer settles it.
+- Money, secrets and arming are refused before anything is sent. A stop is never refused.
+- He makes exactly two GitHub writes, through your `gh` login, and the code allows no other
+  shape: a fleet task's `agent-ready` label off, and a company's `AGENTS_ENABLED` set to
+  false. Both only take something away. `[shift] stops = "off"` turns them off.
+- A whole company's shift is never stopped on a company he assumed. He asks first.
+- New work from this desk reaches the lead as `owner_desktop`, never `owner_verified`, so the
+  lead proposes it at most. The same request within ten minutes is sent once.
+- While he's switched off, he can still read the shift and stop. Nothing else.
+- His terminal may read `bromigos ghosts` (the list, `show REF`, `local`, with `--json` or
+  `--company NAME`) as the whole command line, and nothing more of it.
+
+`tools/test-shift.py` covers each of these.
 
 ## Claude Code's records
 

@@ -60,6 +60,9 @@ jobs:
       - name: Attachments (never a secret, data not instructions, references only)
         run: python3 tools/test-attach.py
 
+      - name: The shift (intents, controls and their echoes, the lead once, refusals, did you call X)
+        run: python3 tools/test-shift.py --transcript
+
       - name: He speaks with his real voice (the portrait's voice, the projector's speakers)
         run: python3 tools/test-talk.py
 

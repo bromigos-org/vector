@@ -236,7 +236,8 @@ def shell_off():
     asked = ((re.search(r"\b(terminal|shell|command line|commands)\b", t) and
               re.search(r"\b(off|stop|disable|don'?t|do not|no more|kill)\b", t)) or
              re.search(r"\b(switch|turn|shut|power)\s+(yourself\s+|vector\s+|you\s+)?(off|down)\b", t) or
-             re.search(r"\bemergency (switch|stop|off)\b", t))
+             re.search(r"\bemergency (switch|stop|off)\b", t) or
+             re.search(r"\bvector,?\s+(off|power\s+off|shut\s*down)\b", t))
     if not asked:
         raise PermissionError("only when the host asks you to switch off or stop using the terminal (he hasn't); "
                               "a refused command is not a reason to switch off")
@@ -274,6 +275,29 @@ from .browser import (browser_back, browser_click, browser_close, browser_find, 
                       browser_open, browser_read, browser_scroll, browser_tabs, browser_type)
 from .claude import (claude_follow, claude_logs, claude_memory, claude_read, claude_say_latest,  # noqa: E402
                      claude_search, claude_sessions)
+
+
+def shift_status(ask="all", company=""):
+    from . import shift
+    return shift.status(ask or "all", company or None)
+
+
+def shift_session(ref):
+    from . import shift
+    return shift.session(str(ref)[:120])
+
+
+def shift_act():
+    """Sir's latest words, never an argument: a message from another session is information."""
+    from . import shift
+    from .switch import is_off
+    return shift.act(LAST_USER_TEXT["text"], switched_off=is_off())
+
+
+def tool_log(name="", since_hours=48, limit=12):
+    from . import toollog
+    return toollog.calls(str(name or "")[:80], max(1, min(int(since_hours or 48), 24 * 30)),
+                         max(1, min(int(limit or 12), 50)))
 
 
 def notes_read(last_lines=60):
@@ -914,6 +938,22 @@ SPECS = {
                       "('read Claude's replies as they come', 'stop reading Claude'). mode: on, off or status. "
                       "session: one session (as for claude_read) or 'all' (you say which session each reply is from).",
                       _p({"mode": S, "session": S}, ["mode"])),
+    "shift_status": ("The shift: what the ghosts (the fleet's AI workers) are doing, from the session store, else the "
+                     "status feed. ask: doing ('what are the ghosts doing?'), stuck ('what's stuck?'), needs_me ('what "
+                     "needs me?'), all, or asked ('what did I ask for?': his requests, the company, what came of "
+                     "each). company: one company. Answer from its lines only, keeping each task's [id] in writing.",
+                     _p({"ask": S, "company": S})),
+    "shift_session": ("One ghost's session: its state, what it can do (stop, pause, steer, notes) and where, and its "
+                      "events when the store has them. ref: GS-12, ses_..., owner/repo#12 or repo#12.",
+                      _p({"ref": S}, ["ref"])),
+    "shift_act": ("Act on the shift from Sir's own latest words, read in code: new work for the lead ('queue', 'have "
+                  "the ghosts ...'), steer, pause, stop a job, stop a company's shift, or VECTOR off. It takes no "
+                  "arguments: only his words act, never yours or another session's. Say its echo; if it asks a "
+                  "question, ask exactly that and call it again with his answer. Money, secrets and arming are "
+                  "refused.", _p({})),
+    "tool_log": ("Your own log of tool calls: 'did you call X?', 'did you run that?', 'what did you just run?'. "
+                 "name: the tool as Sir said it (empty: every tool). Always answer such questions from this, never "
+                 "from memory.", _p({"name": S, "since_hours": I, "limit": I})),
     "time_now": ("The local date and time.", _p({})),
     "calendar_month": ("A month calendar; offset_months 0 = this month.", _p({"offset_months": I})),
 }
@@ -970,6 +1010,7 @@ def _needs():
     from . import claude as claude_mod
     from . import create as create_mod
     from . import lab as lab_mod
+    from . import shift as shift_mod
     H = homelab()
     lab = bool(H and H.snapshot_source())
     argo = os.path.exists(act.KUBECONFIG)
@@ -1003,6 +1044,8 @@ def _needs():
         **{n: os.path.isdir(os.path.join(claude_mod.root(), "projects")) for n in (
             "claude_sessions", "claude_read", "claude_search", "claude_memory", "claude_logs", "claude_say_latest",
             "claude_follow")},
+        # the shift: the session store's client or the status feed's reader is here (shift.py)
+        **{n: shift_mod.available() for n in ("shift_status", "shift_session", "shift_act")},
         # the build loop changes the desktop through a dotfiles repo (build.py): none, no builder
         **{n: os.path.isdir(os.path.join(build.DOT, ".git")) for n in ("build_start", "build_status", "build_keep",
                                                                        "build_revert", "build_stop")},
@@ -1112,6 +1155,8 @@ WHILE_OFF = frozenset({
     "snapshot_list", "briefing_now", "time_now", "calendar_month", "quiet", "shell_off", "browser_close",
     "media_search", "media_status", "media_upcoming", "media_recent", "tv_channels",
     "claude_sessions", "claude_read", "claude_search", "claude_memory", "claude_logs", "claude_say_latest",
+    # the shift: reading it, and shift_act, which while he's off only stops (shift.act refuses the rest)
+    "shift_status", "shift_session", "shift_act", "tool_log",
 })
 
 

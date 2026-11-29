@@ -27,7 +27,7 @@ READ_ONLY = ["system_stats", "lab_status", "k8s_get", "k8s_logs", "k8s_events", 
              "lab_vault_status",
              "github", "gnosis_search", "knowledge_search", "web_search", "web_fetch", "docs_search", "docs_read", "notes_read", "time_now", "calendar_month",
              "media_search", "media_status", "media_upcoming", "media_recent", "tv_channels",
-             "claude_sessions", "claude_search"]
+             "claude_sessions", "claude_search", "shift_status", "shift_session"]
 # Claude Code off the desktop: its sessions and a search, and claude_read as the latest view
 # only (CLAUDE_LATEST: a fixed signature, latest=True, no tool output). Never here: its memory
 # files and logs (claude_memory, claude_logs), reading aloud and follow mode.

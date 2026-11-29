@@ -141,6 +141,18 @@ A coding agent in herdr that becomes blocked or finishes becomes a notice from h
 He works in his clones as his own GitHub account, bromigodev. He never merges a pull
 request that touches his limits. [safety.md](safety.md#his-pull-requests) has the details.
 
+## The shift
+
+| Tool | What it does |
+|---|---|
+| `shift_status` | What the ghosts are doing, what's stuck, what needs you, and what you asked for, from the session store or the fleet's status feed. Every job is cited by its id |
+| `shift_session` | One job: its state, where it can be stopped, paused or steered, and its events |
+| `shift_act` | Does what your own latest words ask: new work for the lead, steer, pause, stop a job, stop a company's shift, or VECTOR off. It takes no arguments |
+| `tool_log` | Answers "did you call X?" from his log of tool calls, never from memory |
+
+[shift.md](shift.md) has the details: the intents, the one clarifying question, the
+paths each control takes, the lead and what he refuses.
+
 ## Claude Code
 
 VECTOR reads Claude Code's own records on this machine: its sessions, their transcripts,

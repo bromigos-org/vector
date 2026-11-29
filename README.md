@@ -18,6 +18,7 @@ He can:
 - read the files and images you hand him
 - make images, cutouts, 3D models and holograms, for free on your own hardware
 - run commands in a sandboxed terminal
+- run your fleet's shift: say what the ghosts are doing, start, steer and stop their work by voice or chat ([shift](docs/shift.md))
 - take notes and remember what you tell him
 
 He runs on models you choose, such as your homelab's, a local Ollama's, or any
@@ -182,6 +183,7 @@ vision_model = "qwen2.5vl:7b"
 | [docs/configuration.md](docs/configuration.md) | Settings: brain, voice, eyes, memory, environments |
 | [docs/safety.md](docs/safety.md) | Every limit, the guard, the logs and their tests |
 | [docs/tools.md](docs/tools.md) | Every tool he has |
+| [docs/shift.md](docs/shift.md) | Running the shift: the ghosts, their jobs, his controls and the lead |
 | [docs/plugins.md](docs/plugins.md) | Writing and sharing plugins |
 | [docs/holograms.md](docs/holograms.md) | The renderer, the gallery, worlds and reduced motion |
 | [docs/interfaces.md](docs/interfaces.md) | The launcher, socket, state file, event feed and MCP servers |

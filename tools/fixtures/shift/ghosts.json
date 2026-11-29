@@ -1,0 +1,114 @@
+{
+ "schema": 1,
+ "generated_at": "2026-11-28T11:50:00Z",
+ "tenants": [
+  {
+   "slug": "example",
+   "sessions": [
+    {
+     "session_id": "ses_123456789abcdefghjkmnpqrs0",
+     "short_id": "GS-214",
+     "address": "example/ses_123456789abcdefghjkmnpqrs0",
+     "kind": "fleet_task",
+     "title": "Add CSV export to the orders page",
+     "snapshot": {
+      "lane": "working",
+      "phrase": "Writing",
+      "next_actor": "ghost",
+      "updated_at": "2026-11-28T11:31:00Z"
+     },
+     "last_seq": 7,
+     "url": "https://github.com/my-org/app/issues/57",
+     "provider_refs": [
+      {
+       "provider": "github",
+       "display": "my-org/app#57"
+      }
+     ],
+     "capabilities": {
+      "stop": {
+       "state": "elsewhere",
+       "say": "Stopped on GitHub: the start label comes off.",
+       "open": "https://github.com/my-org/app/issues/57"
+      },
+      "steer": {
+       "state": "unavailable",
+       "say": "A fleet run takes no steer mid-run.",
+       "open": null
+      },
+      "message": {
+       "state": "not_enabled",
+       "say": "Messages come with the store's slice 2.",
+       "open": null
+      }
+     }
+    },
+    {
+     "session_id": "ses_23456789abcdefghjkmnpqrs01",
+     "short_id": "GS-215",
+     "address": "example/ses_23456789abcdefghjkmnpqrs01",
+     "kind": "fleet_task",
+     "title": "Checkout: totals are wrong when a coupon is applied",
+     "snapshot": {
+      "lane": "needs_you",
+      "phrase": "Stuck \u00b7 3 fix rounds and a clean restart did not make it green",
+      "next_actor": "owner",
+      "updated_at": "2026-11-28T09:12:00Z"
+     },
+     "url": "https://github.com/my-org/app/issues/41",
+     "provider_refs": [
+      {
+       "provider": "github",
+       "display": "my-org/app#41"
+      }
+     ]
+    },
+    {
+     "session_id": "ses_3456789abcdefghjkmnpqrs012",
+     "short_id": "GS-216",
+     "address": "example/ses_3456789abcdefghjkmnpqrs012",
+     "kind": "machine_job",
+     "title": "Rebuild the photo index",
+     "snapshot": {
+      "lane": "working",
+      "phrase": "Running",
+      "next_actor": "ghost",
+      "updated_at": "2026-11-28T11:40:00Z"
+     },
+     "capabilities": {
+      "stop": {
+       "state": "elsewhere",
+       "say": "Stop it in BRODEC; machine controls are signed there.",
+       "open": "brodec://machine/m-1/job/j-77"
+      },
+      "steer": {
+       "state": "elsewhere",
+       "say": "Send it a note in BRODEC.",
+       "open": "brodec://machine/m-1/job/j-77"
+      }
+     }
+    },
+    {
+     "session_id": "ses_456789abcdefghjkmnpqrs0123",
+     "short_id": "GS-217",
+     "address": "example/ses_456789abcdefghjkmnpqrs0123",
+     "kind": "interactive",
+     "title": "Refactor the parser",
+     "snapshot": {
+      "lane": "waiting",
+      "phrase": "Waiting for you",
+      "next_actor": "owner",
+      "updated_at": "2026-11-28T11:45:00Z"
+     },
+     "capabilities": {
+      "stop": {
+       "state": "not_enabled",
+       "say": "Interactive sessions take no stop from here.",
+       "open": null
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
