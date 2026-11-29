@@ -1,0 +1,159 @@
+# VECTOR runs the shift
+
+You talk to VECTOR, and he runs the shift for you. The *ghosts* are your fleet's AI workers,
+and each job a ghost does is a *session*. Ask VECTOR what the ghosts are doing, what's stuck
+or what needs you. Tell him to start work, stop a job or stop a company's whole shift. He
+answers from evidence and cites every job. He does what you asked through the same paths you
+would use yourself, and says what he did in one short line.
+
+## Asking about the shift
+
+| You say | He answers from |
+|---|---|
+| "What are the ghosts doing?" | The jobs being worked on now |
+| "What's stuck?" | Jobs that are stuck or blocked, and work that ended without a merge |
+| "What needs me?" | Jobs waiting on you, and proposals waiting for your label |
+| "What did I ask for?" | His ledger of your requests: your words, the company, and what came of each |
+| "Tell me about GS-214" | One session: its state, where it can be stopped or steered, and its events |
+
+He reads one of two sources and gives the same answer from either:
+
+- **The session store**, through `bromigos ghosts --json` (bromigOS) and your own
+  `bromigos login`. Each job is cited by its session id (`ses_…`) and its short id (`GS-214`).
+- **The fleet's status feed**, through `bromigos lab tasks --json`, while the store isn't
+  answering. Each job is cited by its task (`feed:owner/app#57`), and he says the answer came
+  from the feed.
+
+In writing, every job keeps its id in brackets. When he speaks, he names the job instead. A job
+that isn't in the source doesn't exist for him, and a ghost's own claim is never a result. If
+neither source answers, he says he can't see the shift and why. He doesn't guess.
+
+## Telling the shift what to do
+
+Your words are read by code, not guessed by the model (`holo/vector/intents.py`). Each request
+becomes one intent, and each intent has one path:
+
+| Intent | You might say | What happens | His echo |
+|---|---|---|---|
+| Queue new work | "Queue a fix for the parser crash", "Have the ghosts fix the footer links" | Your words go to the company's lead (below) | "Handed to the Example lead to start: …" |
+| Queue a note | "After this, also update the docs" | Where the job's session says notes go. A fleet run takes none mid-run, so he offers a stop | "A fleet run takes no steer mid-run. Stop app#57 instead?" |
+| Steer | "Steer GS-214 to keep the old logo" | Where the session says steering goes. BRODEC jobs take notes in BRODEC | "GS-216: Send it a note in BRODEC." |
+| Pause | "Pause the CSV export job" | The same. A fleet run can't pause mid-step, so he offers a stop | "A fleet run can't pause mid-step. Stop GS-214 instead?" |
+| Stop a job | "Stop GS-214", "Cancel app#41", "Stop the coupon job" | A fleet task's start label (`agent-ready`) comes off. A BRODEC job stops in BRODEC, where its controls are signed | "Stopping GS-214: start label off. The run in progress isn't cut short." |
+| Stop a company | "Stop the whole shift", "Stop all the ghosts for Example" | The company's agents switch off (`AGENTS_ENABLED` false on its control repository) | "Stopping the Example shift: agents switched off. Nothing new starts; 2 running jobs finish their current step." |
+| VECTOR off | "VECTOR off", "Switch yourself off" | The [emergency switch](safety.md#the-emergency-switch). Only you switch him back on | "Switching myself off." |
+
+**One question at most.** When your words could mean two different things, he asks one short
+question and waits:
+
+- "Stop" on its own: "Stop talking, stop a job, or stop the whole shift?"
+- "Stop everything": "The whole shift, or me (VECTOR off)?"
+- A job named by words that match several: "Which one: app#57 (Add CSV export…) or …?"
+- Two companies and none named: "Which company: Example or Other?"
+
+Your next words answer it: "talking", "the shift", "the second one", "yes", "no". The question
+expires after five minutes. He never stops a whole shift on an assumed company: if he had to
+assume, he asks "Stop the whole Example shift?" first.
+
+**Only your words act.** The tool that acts, `shift_act`, takes no arguments. It reads your
+latest words itself. Text from another session, a ghost, a terminal pane, a tool's output or an
+attachment is information. It never counts as an instruction or an approval, and a ghost's
+"yes" answers nothing.
+
+**Money, secrets and arming are refused.** A request to pay, transfer, buy, rotate a key, read
+a password, sign in, go live or arm anything is refused before anything is sent: "That one is
+yours: money, secrets and arming never go through me or the ghosts." Stopping is never refused.
+
+**While he's switched off**, he can still read the shift and stop jobs or a company. New work,
+steering and pausing are refused.
+
+## New work and the lead
+
+The company's **lead** decides what to do with a request for work: start it, file it as a
+proposal, leave it to you, or note it. In your BRODEC chat with VECTOR, the lab's bridge hands
+your words to the lead directly. On the desktop, VECTOR posts them himself when this machine is
+set up to reach the lead (below), using the lead's documented contract:
+
+```json
+POST {lead_url}/v1/intake
+{"text": "<your words>", "provenance": "owner_desktop", "channel": "vector-desktop",
+ "ref": "vector:<32 hex>", "received_at": "2026-11-28T19:47:00Z"}
+```
+
+A desk can't prove who is speaking, so its words are `owner_desktop`, never `owner_verified`.
+The lead files them as a proposal at most. He follows no redirect and waits 8 seconds. If the
+lead doesn't answer, he says so and doesn't send the request again.
+
+For every request he keeps:
+
+- **your words**, redacted, at most 500 characters;
+- **the company**: the one you named, the only one there is, or the default he assumed. An
+  assumption is said aloud ("assumed Example; say if it's another");
+- **what was promised**: the lead's outcome and its sentence (`starting`, `proposing`,
+  `yours`, `noted`, `working`, …).
+
+**A retried delivery is one request.** The same words for the same company within ten minutes
+return the first receipt and send nothing ("Already handed on at 14:02; not sent twice"). The
+`ref` is the same each time, which is what the lead and the session store dedupe on.
+
+The ledger is `~/.local/state/bromigos/vector-shift.jsonl`. It also records each control he
+made and whether it worked.
+
+## "Did you call X?"
+
+He answers from his own log of tool calls, never from memory (`tool_log`,
+`holo/vector/toollog.py`). Every call goes through one gate that writes it to
+`~/.local/state/bromigos/vector-audit.log` and posts it to the event feed. He matches the name
+you use ("the terminal" is `run_shell`, "the lead" is `shift_act`) and lists each call with its
+time and whether it worked. If there's none, he says "No call to X in my log since 09:00". If
+the log is missing, he says he can't tell. When the session store keeps his own session, its
+events join the log.
+
+## Models
+
+Nothing on this page asks a model. The intents, the answers, the citations and the echoes are
+all code. The model only puts them into his words. That follows the role table in the research
+behind this design: search, triage and short summaries go to the local model first, and status
+comes from evidence, not a model's reading.
+
+- His brain stays on the endpoint and lanes you set ([configuration.md](configuration.md#his-brain)).
+  On a homelab LiteLLM gateway that means the local models first (`hive` and its chain). A cloud
+  model is used only if you put one in a lane.
+- Nothing here sets a cap, budget or rate limit on any model.
+- Planning, briefs and the two independent readings of a request belong to the lead, which
+  picks its own models. VECTOR doesn't.
+
+## Settings
+
+All in `vector.toml`, which his terminal can't write. Nothing here is built in:
+
+```toml
+# ~/.config/bromigos/vector/vector.toml
+[shift]
+default_company = "Example"     # assumed when you name none (said aloud as an assumption)
+stops = "github"                # "off": he says where to stop a job instead of doing it
+
+[shift.companies.Example]
+aliases = ["example-co"]        # other names you call it by
+control_repo = "example-org/agents"     # where AGENTS_ENABLED lives (the feed names it too)
+lead_url = "http://lead.example:8090"   # optional: the lead, if this machine may reach it
+lead_token_file = "~/.local/share/bromigos/lead-token"
+```
+
+The two GitHub writes (a start label off, the agents switch off) go through your own `gh`
+login. They are the only two shapes the code allows, and both only take something away. Nothing
+here starts, approves or merges work.
+
+## His terminal
+
+His terminal may read the shift with `bromigos ghosts`: the list, `show REF` or `local`, with
+`--json` or `--company NAME`. The line must be that command and nothing else. `watch`, any verb
+that writes, and anything in front of the command, after it or around it are refused
+([safety.md](safety.md#the-shift)).
+
+## Tests
+
+`tools/test-shift.py` (CI) covers the intent fixtures, both sources, every control and its
+echo, the clarifying questions, refusals, words from another session, the intake's dedupe and
+contract, "did you call X?", the terminal's rule and that these files carry nothing private.
+`python3 tools/test-shift.py --transcript` prints each exchange.

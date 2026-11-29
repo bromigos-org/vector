@@ -263,6 +263,12 @@ Tools whose backend isn't set up on this machine aren't offered. `[tools] homela
 in `vector.toml` hides the homelab tools even when a homelab is configured. Ask him "how
 are you set up?" to see what's on and why. [tools.md](tools.md) lists every tool.
 
+## The shift
+
+`vector.toml`'s `[shift]` table names your companies, the names you call them by, their
+control repositories and, if this machine may reach it, each company's lead. Nothing is
+built in. [shift.md](shift.md#settings) has the table.
+
 ## Real money
 
 VECTOR never touches real money. The package refuses live orders and transfers at the

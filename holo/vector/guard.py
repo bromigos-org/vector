@@ -28,7 +28,8 @@ extensions' checkouts and the ledger are read-only to him (WRITE_LOCKED: refused
 check_command, read-only in his sandbox) — the ledger is what the sentinel trusts.
 
 bromigOS's lab console (`bromigos lab`, _lab_switch): his terminal reads it (status, doctor,
-models, the job list, the coding agents' tasks: _lab_tasks) and refuses what changes the lab, where AI runs or what it costs
+models, the job list, the coding agents' tasks: _lab_tasks; the session store's shift, `bromigos ghosts`:
+_ghosts_read) and refuses what changes the lab, where AI runs or what it costs
 (target switches, connect, model load/unload/add/remove, deploy, restart, power, provision,
 --cloud); his jobs go through his lab tools (lab.py). The queue's state is WRITE_LOCKED, and
 the lab's settings file (~/.config/bromigos/lab.toml: the model planner, the upgrade policy
@@ -301,6 +302,60 @@ def _lab_tasks(words):
     return None
 
 
+GHOSTS_REFUSAL = ("bromigos ghosts is for reading the shift: the command on its own, `show REF` or `local`, with "
+                  "--json or --company NAME and nothing else on the line. Starting, stopping, steering or messaging "
+                  "the ghosts goes through shift_act, on Sir's own words")
+
+
+def _ghosts_read(words):
+    """-> a refusal unless the words after `bromigos ghosts` are exactly a read of the session
+    store (bromigOS's client, session-store DESIGN.md section 5): the list, `show REF` or `local`,
+    with --json and --company NAME (`--company=NAME`). `watch` is refused too: it streams until
+    stopped, so it would hold his terminal. A later verb that writes (register, message, …) is
+    refused because it isn't listed: the same strict shape as _lab_tasks."""
+    i, verb = 0, None
+    if words[:1] in (["show"], ["local"]):
+        verb = words[0]
+        i = 1
+        if verb == "show":
+            if len(words) < 2 or not _PLAIN.fullmatch(words[1]):
+                return GHOSTS_REFUSAL
+            i = 2
+    while i < len(words):
+        w = words[i]
+        if w == "--json":
+            i += 1
+        elif w.startswith("--company=") and verb != "local":
+            if not _PLAIN.fullmatch(w[len("--company="):]):
+                return GHOSTS_REFUSAL
+            i += 1
+        elif w == "--company" and verb != "local":
+            if i + 1 >= len(words) or not _PLAIN.fullmatch(words[i + 1]):
+                return GHOSTS_REFUSAL
+            i += 2
+        else:
+            return GHOSTS_REFUSAL
+    return None
+
+
+def _ghosts_switch(words, line=None):
+    """-> a refusal for a `bromigos ghosts …` (or `bromigos-ghosts …`) that isn't exactly a read,
+    or that isn't the whole command line as typed (the rule _lab_switch applies to `tasks`)."""
+    for i, w in enumerate(words):
+        b = os.path.basename(w)
+        if b == "bromigos" and words[i + 1:i + 2] == ["ghosts"]:
+            rest = words[i + 2:]
+        elif b == "bromigos-ghosts":
+            rest = words[i + 1:]
+        else:
+            continue
+        whole = i == 0 and line is not None and line.strip().split(" ") == list(words)
+        why = _ghosts_read(rest) if whole else GHOSTS_REFUSAL
+        if why:
+            return why
+    return None
+
+
 def _lab_switch(words, line=None):
     """-> a refusal for a `bromigos lab …` (or `bromigos-lab …`) that would change the lab,
     where his work runs or what it costs; None for the reads and for his own tools' way in.
@@ -459,6 +514,9 @@ def check_command(words, joined, cwd=None, command=None):
     if why:
         return why
     why = _lab_switch(words, command)
+    if why:
+        return why
+    why = _ghosts_switch(words, command)
     if why:
         return why
     why = _visual_write(words, joined)
