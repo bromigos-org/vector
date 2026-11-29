@@ -302,9 +302,10 @@ def _lab_tasks(words):
     return None
 
 
-GHOSTS_REFUSAL = ("bromigos ghosts is for reading the shift: the command on its own, `show REF` or `local`, with "
-                  "--json or --company NAME and nothing else on the line. Starting, stopping, steering or messaging "
-                  "the ghosts goes through shift_act, on Sir's own words")
+GHOSTS_REFUSAL = ("bromigos ghosts is for reading the shift: the command on its own, `show REF`, `local`, "
+                  "`requests` or `inbox --json`, with --json or --company NAME and nothing else on the line. "
+                  "Starting, stopping, steering or messaging the ghosts goes through shift_act, on Sir's own words, "
+                  "and a ghost's request is answered only by Sir himself, on his phone or at his own terminal")
 
 
 def _ghosts_read(words):
@@ -312,9 +313,19 @@ def _ghosts_read(words):
     store (bromigOS's client, session-store DESIGN.md section 5): the list, `show REF` or `local`,
     with --json and --company NAME (`--company=NAME`). `watch` is refused too: it streams until
     stopped, so it would hold his terminal. A later verb that writes (register, message, …) is
-    refused because it isn't listed: the same strict shape as _lab_tasks."""
+    refused because it isn't listed: the same strict shape as _lab_tasks.
+
+    Slice 2a adds two reads: `requests` (what the ghosts asked, with --json and --company NAME)
+    and `inbox --json` exactly. `answer`, `seen`, `notices`, `requests show` and anything
+    that sends stay off the list: VECTOR reads a request aloud and never answers it."""
+    if words[:1] == ["inbox"]:
+        return None if words == ["inbox", "--json"] else GHOSTS_REFUSAL
     i, verb = 0, None
-    if words[:1] in (["show"], ["local"]):
+    if words[:1] == ["requests"]:
+        verb, i = "requests", 1
+        if words[1:2] in (["show"], ["list"]):
+            return GHOSTS_REFUSAL
+    elif words[:1] in (["show"], ["local"]):
         verb = words[0]
         i = 1
         if verb == "show":
@@ -338,9 +349,25 @@ def _ghosts_read(words):
     return None
 
 
+_GHOSTS_ANYWHERE = re.compile(r"bromigos(?:-|[\s'\"\\]+)ghosts\b")
+
+
 def _ghosts_switch(words, line=None):
     """-> a refusal for a `bromigos ghosts …` (or `bromigos-ghosts …`) that isn't exactly a read,
-    or that isn't the whole command line as typed (the rule _lab_switch applies to `tasks`)."""
+    or that isn't the whole command line as typed (the rule _lab_switch applies to `tasks`).
+    The client named anywhere in the line, inside `$(…)`, backticks, `sh -c '…'` or after a
+    `;`, counts: then the line must be exactly one read, or it is refused."""
+    text = line if line is not None else " ".join(words)
+    if _GHOSTS_ANYWHERE.search(text or ""):
+        first = os.path.basename(words[0]) if words else ""
+        if first == "bromigos" and words[1:2] == ["ghosts"]:
+            rest = words[2:]
+        elif first == "bromigos-ghosts":
+            rest = words[1:]
+        else:
+            return GHOSTS_REFUSAL
+        whole = line is not None and line.strip().split(" ") == list(words)
+        return _ghosts_read(rest) if whole else GHOSTS_REFUSAL
     for i, w in enumerate(words):
         b = os.path.basename(w)
         if b == "bromigos" and words[i + 1:i + 2] == ["ghosts"]:

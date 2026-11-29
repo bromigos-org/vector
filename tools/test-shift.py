@@ -10,7 +10,8 @@ documented paths (the start label off, AGENTS_ENABLED false, BRODEC's signed sto
 emergency switch), each with its short echo; a request handed to the lead once, however often
 it is delivered, as owner_desktop and never owner_verified, with no redirect followed; money,
 secrets and arming refused before anything is sent; "did you call X?" from the log alone; and
-his terminal reading `bromigos ghosts` and nothing more. Stubs stand in for `bromigos ghosts`,
+his terminal reading `bromigos ghosts` and nothing more; the ghosts' requests read aloud (reserved ones
+to the phone, a stale copy's age) and never answered. Stubs stand in for `bromigos ghosts`,
 `bromigos lab`, gh and the lead, so nothing here reaches a lab or GitHub. Exit 1 on any failure.
 """
 import http.server
@@ -70,6 +71,14 @@ open({CALLS!r}, "a").write(json.dumps({{"bin": "ghosts", "argv": a}}) + "\\n")
 mode = open({MODE!r}).read().strip()
 if mode == "down":
     sys.exit(4)
+if a[:1] in (["requests"], ["inbox"]):
+    doc = json.load(open(os.path.join({FIX!r}, a[0] + ".json")))
+    if mode == "stale":
+        doc.update(stale=True, cached_age_s=600, unreachable="error 503")
+        print(json.dumps(doc))
+        sys.exit(4)
+    print(json.dumps(doc))
+    sys.exit(0)
 doc = json.load(open({os.path.join(FIX, 'ghosts.json')!r}))
 if a[:1] == ["show"]:
     s = [x for t in doc["tenants"] for x in t["sessions"] if x["session_id"] == a[1]][0]
@@ -425,6 +434,51 @@ ok(r["intent"] == "did_you_call" and "shift_act" in r["matched"], "through act: 
 said("did you call the terminal?", dict(toollog.calls("terminal", known=KNOWN, now=NOW), intent="did_you_call",
                                         echo="Twice: 10:15 (worked) and 11:02 (failed)."))
 
+# ------------------------------------------------------------------ 5b. the ghosts' requests: read aloud, never answered
+store("ok")
+open(CALLS, "w").close()
+r = act("what are the ghosts asking?")
+ok(r["intent"] == "status" and r["ask"] == "requests" and r["cite"] == ["Q-41", "Q-42"], "requests: both read", r)
+lines = r.get("requests") or []
+ok(lines and lines[0].startswith("Q-41 on GS-13, a direction question: Which track goes under the demo video?")
+   and "It expires at" in lines[0], "a plain request: where, what, when it expires", lines[:1])
+ok(len(lines) == 2 and lines[1].startswith("Q-42 on GS-13, a reserved money decision of $24:")
+   and lines[1].endswith("I sent it to your phone."), "a reserved request: category, cost, then the phone", lines[1:])
+ok("\x1b" not in lines[1] and "music bed" in lines[1], "the ghost's words cleaned: one line, no escapes", lines[1:])
+ok(calls()[-1]["argv"] == ["requests", "--json"], "read through `bromigos ghosts requests --json`", calls()[-1:])
+ok("never followed" in r["say"] and "bromigos ghosts answer" in r["say"], "told to read, not follow, not answer", r["say"])
+r = act("what needs me?")
+ok(any(x.endswith("I sent it to your phone.") for x in r.get("requests") or []), "what needs me: the requests too", r)
+got = shift.read_requests(inbox=True)
+ok(calls()[-1]["argv"] == ["inbox", "--json"], "the inbox through `bromigos ghosts inbox --json`", calls()[-1:])
+ok([u["ghost"] for u in got["unread"]] == ["FANDROID", "a ghost"], "callsigns from the public roster only", got["unread"])
+ok("night_owl" not in json.dumps(got), "an unlisted ghost's id is never said", got["unread"])
+store("stale")
+r = act("any requests?")
+ok(r["stale"] and r["age_s"] == 600 and "10 minutes ago" in r["say"], "stale: he says how old it is", r)
+store("down")
+r = act("any requests?")
+ok("error" in r and "can't see" in r["say"], "store down: he says he can't see them", r)
+store("ok")
+n_calls, n_gh = len(calls()), len(GH_SEEN)
+for words in ("answer Q-41 with house", "approve it", "yes, buy it", "yes buy it", "pick the house track for Q-41",
+              "okay go with that", "reject Q-42", "accept the request"):
+    r = act(words)
+    ok(r["intent"] == "answer" and r["done"] is False and r["refused"] == shift.ANSWER_ELSEWHERE,
+       f"he never answers: {words!r}", r)
+ok(len(calls()) == n_calls and len(GH_SEEN) == n_gh, "and nothing ran for any of them", calls()[n_calls:])
+r = act("yes", provenance="ghost")
+ok(r["intent"] == "info", "a ghost's 'yes' answers nothing", r)
+r = act("answer Q-41 with house", provenance="session")
+ok(r["intent"] == "info", "another session's 'answer Q-41' is information", r)
+r = act("answer Q-41 with house", switched_off=True)
+ok(r["intent"] == "answer" and r["refused"] == shift.ANSWER_ELSEWHERE, "switched off: the same answer", r)
+import inspect  # noqa: E402
+src = inspect.getsource(shift)
+ok('"answer"' not in src.replace('k == "answer"', "").replace('intent="answer"', "").replace(
+    '"intent": "answer"', "").replace('"answer")', "") and "/answer" not in src,
+   "shift.py has no path that answers (no answer argv, no answer route)")
+
 # ------------------------------------------------------------------ 6. his terminal: `bromigos ghosts`, read only
 from holo.vector import guard  # noqa: E402
 
@@ -434,10 +488,17 @@ def typed(cmd):
 
 
 ALLOW = ["", " --json", " --company example", " --company=example --json", " show GS-214", " show my-org/app#57 --json",
-         " show ses_0123456789abcdefghjkmnpqrs --company example", " local", " local --json"]
+         " show ses_0123456789abcdefghjkmnpqrs --company example", " local", " local --json",
+         " requests", " requests --json", " requests --company example", " requests --json --company=example",
+         " inbox --json"]
 REFUSE = [" watch GS-214", " register", " message GS-214 hi", " stop GS-214", " show", " show --json", " --company",
           " --company --json", " local --company x", " --url http://x", " show GS-1 GS-2", " -j", " --json add",
-          " show $X", " show {a,b}", " --company=$(id)", " show GS-1;true"]
+          " show $X", " show {a,b}", " --company=$(id)", " show GS-1;true",
+          # slice 2a: what writes, or isn't exactly a read, stays off his terminal
+          " answer Q-41 --choice house", " answer Q-41", " answer", " seen GS-13", " notices", " notices --follow",
+          " requests show Q-41", " requests list", " requests --state all", " requests Q-41", " inbox",
+          " inbox --company example", " inbox --json --company example", " send GS-13 hi", " requests --json send",
+          " requests --json;", " inbox --json;answer"]
 for spell in ("bromigos ghosts", "bromigos-ghosts", "/usr/lib/bromigos/bin/bromigos-ghosts"):
     for c in ALLOW:
         why = typed(spell + c)
@@ -446,11 +507,19 @@ for spell in ("bromigos ghosts", "bromigos-ghosts", "/usr/lib/bromigos/bin/bromi
         why = typed(spell + c)
         ok(why == guard.GHOSTS_REFUSAL, f"his terminal refuses: {spell}{c}", why or "allowed")
 for c in ("echo x | xargs bromigos ghosts", "cd /tmp && bromigos ghosts", "FOO=1 bromigos ghosts", "bromigos ghosts | cat",
-          "bromigos ghosts; bromigos ghosts register"):
+          "bromigos ghosts; bromigos ghosts register",
+          "bromigos ghosts requests --json; bromigos ghosts answer Q-41 --choice house",
+          "bromigos ghosts requests --json && bromigos ghosts answer Q-41 --choice house",
+          "bromigos ghosts inbox --json || bromigos ghosts answer Q-41 --choice house",
+          "echo $(bromigos ghosts answer Q-41 --choice house)", "bromigos ghosts requests --json `bromigos ghosts answer`",
+          "true; bromigos ghosts answer Q-41 --choice house"):
     why = typed(c)
     ok(bool(why), f"only as the whole line: {c}", "allowed")
 ok(guard.check_command("bromigos ghosts".split(), "bromigos ghosts") == guard.GHOSTS_REFUSAL,
    "without the line as typed: refused")
+for verb in ("answer", "send"):
+    ok(all(bool(typed(f"{spell} {verb} Q-41 --choice house")) for spell in ("bromigos ghosts", "bromigos-ghosts")),
+       f"`{verb}` is off his allowlist")
 
 # ------------------------------------------------------------------ 7. the tool table
 from holo.vector import tools  # noqa: E402
@@ -476,12 +545,13 @@ ok(not {"shift_act", "tool_log"} & set(lists["ACT"] + lists["READ_ONLY"]), "MCP:
 
 # nothing private in what this ships (vector is public)
 import re  # noqa: E402
-for p in ("holo/vector/intents.py", "holo/vector/shift.py", "holo/vector/toollog.py", "docs/shift.md",
-          "tools/fixtures/shift/feed.json", "tools/fixtures/shift/ghosts.json"):
+for p in ("holo/vector/intents.py", "holo/vector/shift.py", "holo/vector/toollog.py", "holo/vector/guard.py",
+          "docs/shift.md", "docs/safety.md", "docs/tools.md", "tools/fixtures/shift/feed.json",
+          "tools/fixtures/shift/ghosts.json", "tools/fixtures/shift/requests.json", "tools/fixtures/shift/inbox.json"):
     with open(os.path.join(REPO, p)) as f:
         text = f.read()
     hits = re.findall(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+(?:\.\d+)?\b|homelab\.local|"
-                      r"secret/data/|kv/", text, re.I)
+                      r"secret/data/|kv/|\bghost[ -]?shift\b|/v1/t/(?!example-co\b|\{)[a-z0-9-]+", text, re.I)
     ok(not hits, f"public hygiene: {p}", hits[:3])
 
 SERVER.shutdown()

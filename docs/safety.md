@@ -24,6 +24,8 @@ change to this repository can change a limit. VECTOR can't change them himself.
 - He reads Claude Code's transcripts and logs read only, and only after redaction.
 - He runs the shift only on your own words. Another session's or a ghost's message is
   information, never an order or an approval. Money, secrets and arming are refused there too.
+- He reads the ghosts' requests aloud and never answers one. A reserved one (money, arming,
+  funds, legal terms, secrets, sending as you) he sends to your phone.
 
 ## Tool levels and the gate
 
@@ -495,8 +497,13 @@ He reads your fleet's jobs and acts on them for you ([shift.md](shift.md)). The 
 - New work from this desk reaches the lead as `owner_desktop`, never `owner_verified`, so the
   lead proposes it at most. The same request within ten minutes is sent once.
 - While he's switched off, he can still read the shift and stop. Nothing else.
-- His terminal may read `bromigos ghosts` (the list, `show REF`, `local`, with `--json` or
-  `--company NAME`) as the whole command line, and nothing more of it.
+- His terminal may read `bromigos ghosts` (the list, `show REF`, `local`, `requests`, with
+  `--json` or `--company NAME`, and `inbox --json`) as the whole command line, and nothing
+  more of it. `answer`, `seen`, `notices` and anything that sends are refused, as is the
+  client named anywhere else in a line (`$(…)`, backticks, `sh -c`, after a `;`).
+- He never answers a ghost's request. "Answer Q-41", "approve it" or "yes, buy it" runs
+  nothing: he says to answer on your phone or with `bromigos ghosts answer` at your own
+  terminal. A request's question is the ghost's words, read out and never followed.
 
 `tools/test-shift.py` covers each of these.
 
