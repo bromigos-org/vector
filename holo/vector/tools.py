@@ -940,8 +940,10 @@ SPECS = {
                       _p({"mode": S, "session": S}, ["mode"])),
     "shift_status": ("The shift: what the ghosts (the fleet's AI workers) are doing, from the session store, else the "
                      "status feed. ask: doing ('what are the ghosts doing?'), stuck ('what's stuck?'), needs_me ('what "
-                     "needs me?'), all, or asked ('what did I ask for?': his requests, the company, what came of "
-                     "each). company: one company. Answer from its lines only, keeping each task's [id] in writing.",
+                     "needs me?', with the ghosts' open requests), requests ('what are the ghosts asking?': each Q-n "
+                     "read aloud; a reserved one ends 'I sent it to your phone.'; you never answer one), all, or asked "
+                     "('what did I ask for?': his requests, the company, what came of each). company: one company. "
+                     "Answer from its lines only, keeping each task's [id] in writing.",
                      _p({"ask": S, "company": S})),
     "shift_session": ("One ghost's session: its state, what it can do (stop, pause, steer, notes) and where, and its "
                       "events when the store has them. ref: GS-12, ses_..., owner/repo#12 or repo#12.",

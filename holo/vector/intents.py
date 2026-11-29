@@ -27,7 +27,7 @@ import re
 from dataclasses import dataclass, field
 
 KINDS = ("status", "queue", "steer", "pause", "stop_job", "stop_company", "vector_off", "did_you_call", "clarify",
-         "refuse", "info", "none")
+         "refuse", "answer", "info", "none")
 OWNER = "owner"                    # the only provenance whose words can change the shift
 
 # The refusal, in the kill switch's own terms (docs/safety.md, "The rules in short").
@@ -75,6 +75,16 @@ _STATUS_STUCK = re.compile(r"\b(?:what(?:'s| is)|anything|is\s+anything|are\s+an
                            r"failing|broken)\b|\bstuck\s+(?:jobs?|ghosts?|tasks?)\b")
 _STATUS_ME = re.compile(r"\b(?:needs?|waiting\s+on|waiting\s+for|for)\s+me\b|\bneed\s+my\s+(?:attention|ok|"
                         r"approval|say)\b|\banything\s+for\s+me\b")
+# the ghosts' requests (Q-n): asked about, they're read; told to answer one, he says where Sir answers it
+_REQ_REF = re.compile(r"(?<![\w-])q-\d{1,9}\b")
+_STATUS_REQ = re.compile(r"\bwhat\s+(?:are|is|do|does)\s+(?:the\s+)?(?:ghosts?|agents?|fleet|shift)\s+(?:asking|want(?:ing)?)\b|"
+                         r"\b(?:any|open|pending)\s+(?:ghost\s+)?(?:requests?|questions?\s+for\s+me)\b|"
+                         r"\bwhat\s+(?:requests?|questions?)\b|\brequests?\s+(?:for|from)\s+(?:me|the\s+ghosts?)\b|"
+                         r"\bread\s+(?:me\s+)?(?:the\s+)?requests?\b|^(?:what(?:'s| is)\s+)?q-\d{1,9}\??$")
+_ANSWER = re.compile(r"^(?:(?:yes|yeah|yep|ok(?:ay)?|sure)[,!.\s]+)?(?:answer|approve|accept|choose|pick|go\s+with|"
+                     r"select|reject|decline|deny|okay|ok|sign\s+off\s+on|green[\s-]?light)\b.*"
+                     r"(?:\bq-\d{1,9}\b|\brequests?\b|\bquestion\b|\bit\b|\bthat\b|\bthis\b|\bone\b|\boption\b|"
+                     r"\bwith\b)|^(?:yes|yeah|yep|ok(?:ay)?|sure)[,!.\s]+(?:buy|pay|purchase|approve|do\s+it|go\s+ahead)\b")
 _SHIFTISH = re.compile(r"\b(?:ghosts?|agents?|fleet|shift|jobs?|tasks?|workers?|sessions?)\b")
 
 _DID = re.compile(r"\b(?:did|have|has)\s+(?:you|vector)\s+(?:already\s+|actually\s+|just\s+)?(?:call(?:ed)?|run|ran|"
@@ -195,10 +205,19 @@ def classify(text, provenance=OWNER, companies=None):
     if _OFF.search(t):
         return Intent("vector_off", words=t)
 
+    # 2b. a ghost's request: he reads them and never answers one ("answer Q-41 with house",
+    # "approve it", "yes, buy it"), whatever the words; Sir answers on his phone or terminal
+    bare0 = _bare(t)
+    if _ANSWER.search(bare0) or (_REQ_REF.search(t) and re.match(r"^(?:answer|approve|accept|choose|pick|reject|"
+                                                                     r"decline|deny|go\s+with|select)\b", bare0)):
+        return Intent("answer", words=t)
+
     # 3. status questions (questions are read, never acted on)
     question = str(text).strip().endswith("?") or bool(re.match(r"^(?:what|who|how|is|are|anything|any|which|show|"
                                                                r"list|tell\s+me|does|do)\b", t))
     if question or not re.match(r"^(?:" + _STOP + "|" + _PAUSE + r"|steer|queue)\b", _bare(t)):
+        if _STATUS_REQ.search(t):
+            return Intent("status", ask="requests", company=company, words=t)
         if _STATUS_STUCK.search(t) and (_SHIFTISH.search(t) or re.match(r"^(?:what|anything|is|are)", t)):
             return Intent("status", ask="stuck", company=company, words=t)
         if _STATUS_ME.search(t) and (_SHIFTISH.search(t) or re.match(r"^(?:what|anything|does|do|is)", t)):
