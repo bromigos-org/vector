@@ -1,0 +1,68 @@
+# Every picture and diagram VECTOR's README and docs show: what makes it and what makes it stale.
+# tools/media/media.py reads this file (the same tool as bromigOS's: its docs/media.md explains
+# the format).
+format = 1
+repo = "vector"
+licence = "MIT OR Apache-2.0 (a picture of the code's own screens)"
+public = true
+store = false
+
+[coverage]
+paths = ["docs/images/**", "docs/diagrams/**"]
+
+[privacy]
+run = "python3 tools/media/privacy_check.py {files}"
+
+[jobs.console]
+# VECTOR's console drawn offscreen (EGL) over bromigOS's packaged empty den, with made-up
+# readings (OFF_DEMO=1: DemoLive in tools/offscreen.py), never this machine's or a lab's.
+run = "OFF_DEMO=1 OFF_W=1180 OFF_H=640 python3 tools/offscreen.py vector {out}/console.png speaking wick"
+heavy = true
+needs = ["a GPU with EGL", "bromigos-den-empty-2560x1440.jpg (bromigOS) or OFF_BG"]
+
+[jobs.diagrams]
+# The pinned Mermaid CLI and the DRIFTGLASS theme (docs/diagrams/render.sh); headless Chrome.
+run = "docs/diagrams/render.sh {out}"
+shell = true
+needs = ["node (npx)"]
+
+[[assets]]
+id = "console"
+out = ["docs/images/vector-console.webp"]
+shows = "VECTOR's console: his hologram on its emitter, a model of the Wick beside him and a short conversation"
+shown_in = ["README.md"]
+how = "render"
+job = "console"
+pick = "console.png"
+post = ["quality 86"]
+sources = ["holo/app.py", "holo/stage.py", "holo/render.py", "holo/shaders.py", "holo/text.py", "holo/gl.py", "tools/offscreen.py"]
+
+[[assets]]
+id = "diagram-system-map"
+out = ["docs/diagrams/system-map.svg"]
+shows = "The system-map diagram, from docs/diagrams/system-map.mmd"
+shown_in = ["README.md", "docs/safety.md", "docs/configuration.md"]
+how = "diagram"
+job = "diagrams"
+pick = "system-map.svg"
+sources = ["docs/diagrams/system-map.mmd", "docs/diagrams/mermaid.config.json"]
+
+[[assets]]
+id = "diagram-voice-path"
+out = ["docs/diagrams/voice-path.svg"]
+shows = "The voice-path diagram, from docs/diagrams/voice-path.mmd"
+shown_in = ["README.md", "docs/safety.md", "docs/configuration.md"]
+how = "diagram"
+job = "diagrams"
+pick = "voice-path.svg"
+sources = ["docs/diagrams/voice-path.mmd", "docs/diagrams/mermaid.config.json"]
+
+[[assets]]
+id = "diagram-safety-gate"
+out = ["docs/diagrams/safety-gate.svg"]
+shows = "The safety-gate diagram, from docs/diagrams/safety-gate.mmd"
+shown_in = ["README.md", "docs/safety.md", "docs/configuration.md"]
+how = "diagram"
+job = "diagrams"
+pick = "safety-gate.svg"
+sources = ["docs/diagrams/safety-gate.mmd", "docs/diagrams/mermaid.config.json"]
