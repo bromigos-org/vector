@@ -176,6 +176,20 @@ vision_model = "qwen2.5vl:7b"
   needs them ([skills/README.md](skills/README.md)).
 - **Extensions** share plugins and skills with others, through `bromigos ext install`.
 
+## How he fits together
+
+Three diagrams, each drawn from a text file in [docs/diagrams/](docs/diagrams/). To
+change one, edit its `.mmd` file and run `docs/diagrams/render.sh`.
+
+- [VECTOR at a glance](docs/diagrams/system-map.svg): how you reach him, what he runs on
+  and what he can touch ([source](docs/diagrams/system-map.mmd)).
+- [One spoken turn](docs/diagrams/voice-path.svg): hearing, his brain and the voices he
+  falls back on ([source](docs/diagrams/voice-path.mmd)).
+- [How a tool call is checked](docs/diagrams/safety-gate.svg): the gate, the levels, the
+  sandbox and the guard ([source](docs/diagrams/safety-gate.mmd)).
+
+![VECTOR at a glance](docs/diagrams/system-map.svg)
+
 ## Documentation
 
 | Page | What it covers |
