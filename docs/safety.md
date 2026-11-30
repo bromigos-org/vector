@@ -29,6 +29,10 @@ change to this repository can change a limit. VECTOR can't change them himself.
 
 ## Tool levels and the gate
 
+![How a tool call is checked: the allowlist, the audit log, the levels, the refused commands and the sandbox](diagrams/safety-gate.svg)
+
+([diagrams/safety-gate.mmd](diagrams/safety-gate.mmd))
+
 Each tool has a level:
 
 - **read** looks something up.

@@ -1,0 +1,37 @@
+%% Render: npx -y @mermaid-js/mermaid-cli@12.2.0 -c docs/diagrams/mermaid.config.json -p docs/diagrams/puppeteer.json -b '#0b100d' --no-font-embed -i docs/diagrams/system-map.mmd -o docs/diagrams/system-map.svg (or docs/diagrams/render.sh)
+%% VECTOR at a glance: how you reach him, what he runs on and what he can touch. README.md, docs/interfaces.md, docs/configuration.md
+flowchart TB
+  you([You]):::you
+  subgraph ways [Ways in]
+    direction LR
+    keys[Super+E, push to talk,<br/>conversation mode]
+    cli[bromigos-holo ask,<br/>bromigos vector]
+  end
+  daemon[The daemon<br/>control socket, state file,<br/>event feed]
+  brain[His brain<br/>your lab's models, a local<br/>Ollama or any OpenAI-compatible API]
+  gate{{The gate<br/>every tool call, logged}}
+  subgraph tools [Tools, by level]
+    direction LR
+    read[read<br/>machine, lab, repos, web]
+    desktop[desktop<br/>windows, media, Den TV]
+    term[terminal<br/>run_shell in a sandbox]
+  end
+  holo[Hologram renderer<br/>his face and the gallery]
+  voice[Voice and hearing]
+  memory[(Memory and notes)]
+  shift[(The shift<br/>bromigos ghosts --json)]
+  bar[bromigOS bar, live layer,<br/>keyboard module]
+
+  you --> keys --> daemon
+  you --> cli --> daemon
+  daemon --> brain --> gate
+  gate --> read
+  gate --> desktop
+  gate --> term
+  brain --> memory
+  brain --> shift
+  daemon --> holo
+  daemon --> voice
+  daemon -->|state, events| bar
+
+  classDef you fill:#163522,stroke:#5fd97a,color:#e4ece5

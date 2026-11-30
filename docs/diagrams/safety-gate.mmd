@@ -1,0 +1,17 @@
+%% Render: npx -y @mermaid-js/mermaid-cli@12.2.0 -c docs/diagrams/mermaid.config.json -p docs/diagrams/puppeteer.json -b '#0b100d' --no-font-embed -i docs/diagrams/safety-gate.mmd -o docs/diagrams/safety-gate.svg (or docs/diagrams/render.sh)
+%% How a tool call is checked, and what he can never do. docs/safety.md
+flowchart TB
+  tcall[A tool call from his brain] --> allow{{In the allowlist<br/>and set up here?}}
+  allow -->|no| refuse[Refused]
+  allow -->|yes| log[Logged to the audit log<br/>tool.start on the event feed]
+  log --> level{{Its level}}
+  level -->|read| run[Runs]
+  level -->|desktop| run
+  level -->|terminal| pre{{Refused before running?<br/>sudo, secrets, real money,<br/>extensions, your homelab}}
+  pre -->|yes| refuse
+  pre -->|no| sandbox[Sandboxed terminal<br/>secrets hidden,<br/>his safety code read-only]
+  sandbox --> run
+  refuse --> stopturn[No more tools this turn<br/>he says what was blocked]
+  guard[The guard<br/>audit log of changes<br/>to his limits] -.-> sandbox
+  prs[His own code changes<br/>pull requests from his clones;<br/>limits are yours to merge] -.-> guard
+  switch[Emergency switch<br/>only you turn him back on] -.->|off: no calls at all| tcall

@@ -95,6 +95,10 @@ uses `model` for both.
 
 ## His voice
 
+![One spoken turn: hearing, his brain, then the local voice, the lab, Qwen3-TTS and Kokoro in turn](diagrams/voice-path.svg)
+
+([diagrams/voice-path.mmd](diagrams/voice-path.mmd))
+
 `voice.json` picks the speech engines. He tries `engine` first, then each engine in
 `fallback`, in order:
 

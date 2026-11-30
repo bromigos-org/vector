@@ -1,0 +1,18 @@
+%% Render: npx -y @mermaid-js/mermaid-cli@12.2.0 -c docs/diagrams/mermaid.config.json -p docs/diagrams/puppeteer.json -b '#0b100d' --no-font-embed -i docs/diagrams/voice-path.mmd -o docs/diagrams/voice-path.svg (or docs/diagrams/render.sh)
+%% One spoken turn: from your voice to his. docs/configuration.md "His voice", "Hearing"
+flowchart TB
+  mic([Your voice<br/>push to talk or<br/>conversation mode]):::you --> hear[Hearing<br/>Parakeet on the CPU,<br/>Whisper, or the lab]
+  hear --> brain[His brain]
+  brain --> text[Reply text<br/>numbers spelled out]
+  text --> local{{local voice on?}}
+  local -->|yes, no game running| lv[Local voice<br/>Qwen3-TTS 0.6B on<br/>your NVIDIA card]
+  local -->|no, or it fails| lab[Your lab's<br/>voice service]
+  lab -->|down or slow| q[Qwen3-TTS<br/>on this GPU]
+  q -->|unavailable| k[Kokoro<br/>on the CPU]
+  lv --> out([Speaker, and his<br/>hologram speaking]):::you
+  lab --> out
+  q --> out
+  k --> out
+  stop[Emergency switch<br/>Super+Ctrl+Esc] -.->|stops speech, turn<br/>and commands at once| brain
+
+  classDef you fill:#163522,stroke:#5fd97a,color:#e4ece5
