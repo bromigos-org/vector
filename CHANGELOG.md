@@ -9,6 +9,21 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
+## [0.1.7] - 2026-11-30
+<!-- release: 0.1.7 -->
+
+Since v0.1.6-rc1.
+
+### Added
+
+- VECTOR runs the shift: what the ghosts are doing, controls by voice and chat, the lead once, "did you call X?" from the log (#18) ([007ac7b](https://github.com/bromigos-org/vector/commit/007ac7b8731ee643e612fe1686c3039a386fe10a))
+- VECTOR reads the ghosts' requests aloud; reserved ones go to your phone, and he never answers (#19) ([9868dd0](https://github.com/bromigos-org/vector/commit/9868dd08ff880812410afb1e3c1f37bda6acb1d0))
+
+### Docs
+
+- docs: three diagrams of how VECTOR fits together, drawn from text (#20) ([e74ca96](https://github.com/bromigos-org/vector/commit/e74ca9674d9daf666946dd7772241d273a345c7e))
+- docs: the README names the current release, v0.1.6-rc1 (#22) ([4febf22](https://github.com/bromigos-org/vector/commit/4febf2224d1779ff7cac81c26de57faaad2c3a71))
+
 ## [0.1.6] - 2026-11-28
 <!-- release: 0.1.6-rc1 -->
 
