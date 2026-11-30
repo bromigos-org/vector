@@ -25,6 +25,9 @@ He runs on models you choose, such as your homelab's, a local Ollama's, or any
 OpenAI-compatible endpoint. His limits are code you can read, not instructions to a model
 ([docs/safety.md](docs/safety.md)).
 
+The current release is **v0.1.6-rc1**, a release candidate for 0.1.6, released with
+bromigOS 0.1.6. [CHANGELOG.md](CHANGELOG.md#016---2026-11-28) lists what's new in it.
+
 In the Bromigos universe, VECTOR is the SpacePort's old caretaker construct, on a line to
 the Wick's console.
 
