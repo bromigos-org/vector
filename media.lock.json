@@ -1,0 +1,42 @@
+{
+ "console": {
+  "by": "media run",
+  "commit": "e74ca9674d9daf666946dd7772241d273a345c7e",
+  "files": 7,
+  "made": "2026-11-30T15:30Z",
+  "outs": {
+   "docs/images/vector-console.webp": "69fdd0c37dc04686db8cb34bc85565a5054f7b73"
+  },
+  "sources": "f654a9453e0356574cebb98fb608f59f1743082aba5350f5b0d24b4aaa1da2d0"
+ },
+ "diagram-safety-gate": {
+  "by": "history",
+  "commit": "e74ca9674d9daf666946dd7772241d273a345c7e",
+  "files": 2,
+  "made": "2026-11-29T23:16:33-08:00",
+  "outs": {
+   "docs/diagrams/safety-gate.svg": "a99a0129f4d60b1dfe25e950b08aee38de41fec5"
+  },
+  "sources": "edacb64ecaee10b576db4593c327a827afca5ab6391c835826ca555f0fc74f5b"
+ },
+ "diagram-system-map": {
+  "by": "history",
+  "commit": "e74ca9674d9daf666946dd7772241d273a345c7e",
+  "files": 2,
+  "made": "2026-11-29T23:16:33-08:00",
+  "outs": {
+   "docs/diagrams/system-map.svg": "cc8c750092cfeb28021e254644e8c4bfced5ee01"
+  },
+  "sources": "b4f93c8448bdce0672f238d23282f4c17249d5419697c3201710bc3fe3ac03f2"
+ },
+ "diagram-voice-path": {
+  "by": "history",
+  "commit": "e74ca9674d9daf666946dd7772241d273a345c7e",
+  "files": 2,
+  "made": "2026-11-29T23:16:33-08:00",
+  "outs": {
+   "docs/diagrams/voice-path.svg": "1031ca5b3f5b991fb99fa0e5c1bbdcc458ad6b99"
+  },
+  "sources": "0b02d6f5c4701b5713dd2a5c2e2479919a83ed538525691cb33e99961bc8f8e0"
+ }
+}
