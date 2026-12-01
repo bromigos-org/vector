@@ -9,10 +9,10 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
-## [0.1.7] - 2026-11-30
-<!-- release: 0.1.7-rc1 -->
+## [0.1.7] - 2026-12-01
+<!-- release: 0.1.7-rc2 -->
 
-Release candidate v0.1.7-rc1.
+Release candidate v0.1.7-rc2.
 
 Since v0.1.6. Released with bromigOS 0.1.7 (its notes: bromigOS's manual, What's new).
 
@@ -25,6 +25,7 @@ Since v0.1.6. Released with bromigOS 0.1.7 (its notes: bromigOS's manual, What's
 
 - docs: three diagrams of how VECTOR fits together, drawn from text (#20) ([e74ca96](https://github.com/bromigos-org/vector/commit/e74ca9674d9daf666946dd7772241d273a345c7e))
 - docs: the README names the current release, v0.1.6-rc1 (#22) ([4febf22](https://github.com/bromigos-org/vector/commit/4febf2224d1779ff7cac81c26de57faaad2c3a71))
+- docs: the README points to the releases page and the changelog, not one version (#29) ([484bb32](https://github.com/bromigos-org/vector/commit/484bb32503d4d450991176df62f64660037f1c4e))
 
 ### Other
 
