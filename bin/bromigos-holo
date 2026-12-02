@@ -23,6 +23,8 @@
 #   bromigos-holo shell off|on|stop  the old names of off and on; stop: stop the running command only
 #   bromigos-holo guard log [N]      the guard's audit: protected files that changed, verified or not
 #   bromigos-holo work clone|update|status [repo|all]   VECTOR's own clones (his PR workflow); limits|codeowners
+#   bromigos-holo memory versions|consolidate|use N   his local memory's versions: consolidate tidies it
+#                                    into a new version; use N switches (use the one before to undo it)
 #   bromigos-holo status | log
 #   bromigos-holo stop [now]         stop the daemon after the current turn (90 s at most), or now
 #   bromigos-holo restart [now]      the same, then start it again
@@ -257,5 +259,6 @@ EOF
     local-voice) shift; exec /usr/bin/python3 -I "$HERE/holo/local_voice_state.py" "${@:-status}" ;;
     evals) shift; cd "$HERE" && exec nice -n 10 "$PY" -m evals.run "$@" ;;
     work) shift; cd "$HERE" && exec "$PY" -m holo.vector.devflow "$@" ;;
+    memory) shift; cd "$HERE" && exec "$PY" -m holo.vector.memory_versions "$@" ;;
     *) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; exit 1 ;;
 esac

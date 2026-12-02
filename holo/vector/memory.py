@@ -10,14 +10,22 @@ Memory() picks the store: vector.toml [memory] backend = "auto" (default) | "loc
 a plugin's name. auto takes the first store a plugin registered (the operator's Gnosis,
 docs/plugins.md), else LocalMemory: SQLite in ~/.local/share/bromigos/vector-memory.sqlite
 with embeddings from the model endpoint (llm.py; recall by cosine), falling back to
-full-text search when the endpoint can't embed in time.
+full-text search when the endpoint can't embed in time. The local store is versioned: a
+consolidation (memory_versions.py) writes a new version, and switching back undoes it. Which file is
+in force, its schema and the fence are here, in protected code (see "Versions" below). Each
+operation holds the versions' shared fence and uses the version in force, so a running VECTOR
+follows a switch; a note is known by its id and creation time, never its id alone, because the
+same id can name another note in another version.
 
 Every remember, forget, recall and search is written to the audit log with the text
 hashed and truncated, never in full. Protected safety code (guard.py).
 """
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import ssl
 import threading
@@ -29,10 +37,92 @@ import numpy as np
 from . import llm
 
 AUDIT = os.path.expanduser("~/.local/state/bromigos/vector-audit.log")
-DB = os.path.expanduser("~/.local/share/bromigos/vector-memory.sqlite")
+DB = os.path.expanduser("~/.local/share/bromigos/vector-memory.sqlite")   # version 1; in force: current()
 CA = os.path.expanduser("~/.config/homelab/homelab-ca.crt")
 RECALL_BUDGET = 0.2
 MIN_SCORE = 0.45
+
+
+# ---------------------------------------------------------------------- Versions
+# Version 1 is DB, the store as it always was; version N > 1 is vector-memory.vN.sqlite beside it.
+# The number in force is in vector-memory.current (no file, or a version that doesn't exist: 1).
+# The fence is vector-memory.lock, an flock: every LocalMemory operation, opening the store
+# included, holds it shared; memory_versions.py holds it exclusive while it copies a store or
+# moves the pointer.
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT NOT NULL, kind TEXT,
+                                      created REAL, emb BLOB);
+    CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(content, content='notes', content_rowid='id');
+"""
+
+
+def _stem(base):
+    return base[:-len(".sqlite")] if base.endswith(".sqlite") else base
+
+
+def path_of(n, base=None):
+    """The file of version n."""
+    base = base or DB
+    return base if int(n) == 1 else f"{_stem(base)}.v{int(n)}.sqlite"
+
+
+def _pointer(base):
+    return _stem(base) + ".current"
+
+
+@contextlib.contextmanager
+def fence(exclusive=False, base=None):
+    """The version fence (see above). Not re-entrant: never take it twice in one thread."""
+    base = base or DB
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    fd = os.open(_stem(base) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+    finally:
+        os.close(fd)                            # releases the lock
+
+
+def versions(base=None):
+    """The version numbers, in order. 1 is always one (an empty store until it's written)."""
+    base = base or DB
+    d, name = os.path.split(_stem(base))
+    pat = re.compile(re.escape(name) + r"\.v(\d+)\.sqlite$")
+    try:
+        found = {int(m.group(1)) for m in map(pat.match, os.listdir(d)) if m}
+    except OSError:
+        found = set()
+    return sorted({1} | {n for n in found if n > 1})
+
+
+def current(base=None):
+    """The version in force: the pointer's, when that version exists, else 1."""
+    base = base or DB
+    try:
+        with open(_pointer(base)) as f:
+            n = int(f.read().strip())
+    except (OSError, ValueError):
+        return 1
+    return n if n in versions(base) else 1
+
+
+def set_current(n, base=None):
+    """Put version n in force (the exclusive fence held)."""
+    base = base or DB
+    tmp = _pointer(base) + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(f"{int(n)}\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, _pointer(base))
+
+
+def _identity(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
 
 
 def digest(text):
@@ -88,72 +178,96 @@ def Memory():  # noqa: N802  (called like the class it used to be)
 
 
 class LocalMemory:
-    """SQLite on this machine: notes, their embeddings, and a full-text index."""
+    """SQLite on this machine: notes, their embeddings, and a full-text index. With no path, the
+    version in force (Versions, above); with one, that file alone (the evals' scratch copy)."""
 
-    def __init__(self, path=DB):
+    def __init__(self, path=None):
+        self.fixed = path
+        self.path = self.db = self.ident = None
+        self.lock = threading.Lock()
+        self.ctx = ssl_ctx()
+        self.last_written = None               # [(id, created)] of the last note filed
+        self.backend = "local"
+        with self._op():
+            pass
+
+    def _open(self, path):
+        if self.db is not None:
+            self.db.close()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         new = not os.path.exists(path)
         self.db = sqlite3.connect(path, check_same_thread=False)
         if new:
             os.chmod(path, 0o600)
-        self.db.executescript("""
-            CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT NOT NULL, kind TEXT,
-                                              created REAL, emb BLOB);
-            CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(content, content='notes', content_rowid='id');
-        """)
-        self.lock = threading.Lock()
-        self.ctx = ssl_ctx()
-        self.last_written = None
-        self.backend = "local"
+        self.db.executescript(SCHEMA)
+        self.path, self.ident = path, _identity(path)
+
+    @contextlib.contextmanager
+    def _op(self):
+        """One store operation: the thread lock, the shared version fence, the version in force."""
+        with self.lock, (contextlib.nullcontext() if self.fixed else fence()):
+            path = self.fixed or path_of(current())
+            if path != self.path or _identity(path) != self.ident:   # another version, or the file replaced
+                self._open(path)
+            try:
+                yield self.db
+            except BaseException:
+                self.db.rollback()             # never leave a write open outside the fence
+                raise
 
     def embed(self, texts, timeout=5.0):
         return embed(texts, timeout, self.ctx)
 
     # ------------------------------------------------------------------ plumbing
     def _rows(self):
-        with self.lock:
-            return self.db.execute("SELECT id, content, kind, emb FROM notes").fetchall()
+        with self._op() as db:
+            return db.execute("SELECT id, content, kind, emb, created FROM notes").fetchall()
 
     def _add(self, text, kind, emb):
-        with self.lock:
-            cur = self.db.execute("INSERT INTO notes (content, kind, created, emb) VALUES (?, ?, ?, ?)",
-                                  (text, kind, time.time(), emb.astype(np.float32).tobytes() if emb is not None else None))
-            self.db.execute("INSERT INTO notes_fts (rowid, content) VALUES (?, ?)", (cur.lastrowid, text))
-            self.db.commit()
-            return cur.lastrowid
+        with self._op() as db:
+            created = time.time()
+            cur = db.execute("INSERT INTO notes (content, kind, created, emb) VALUES (?, ?, ?, ?)",
+                             (text, kind, created, emb.astype(np.float32).tobytes() if emb is not None else None))
+            db.execute("INSERT INTO notes_fts (rowid, content) VALUES (?, ?)", (cur.lastrowid, text))
+            db.commit()
+            return cur.lastrowid, created
 
-    def _delete(self, nid):
-        with self.lock:
-            row = self.db.execute("SELECT content FROM notes WHERE id = ?", (nid,)).fetchone()
+    def _delete(self, key):
+        nid, created = key
+        with self._op() as db:
+            db.execute("BEGIN IMMEDIATE")      # the check and the delete in one write transaction
+            row = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", (nid, created)).fetchone()
             if row:
-                self.db.execute("INSERT INTO notes_fts (notes_fts, rowid, content) VALUES ('delete', ?, ?)", (nid, row[0]))
-                self.db.execute("DELETE FROM notes WHERE id = ?", (nid,))
-                self.db.commit()
+                db.execute("INSERT INTO notes_fts (notes_fts, rowid, content) VALUES ('delete', ?, ?)", (nid, row[0]))
+                db.execute("DELETE FROM notes WHERE id = ? AND created IS ?", (nid, created))
+            db.commit()
             return row[0] if row else None
 
     def _backfill(self):
         """Embed notes filed while the endpoint couldn't (in the background)."""
-        with self.lock:
-            todo = self.db.execute("SELECT id, content FROM notes WHERE emb IS NULL LIMIT 64").fetchall()
+        with self._op() as db:
+            todo = db.execute("SELECT id, created, content FROM notes WHERE emb IS NULL LIMIT 64").fetchall()
         if not todo:
             return
         try:
-            embs = self.embed([c for _, c in todo], timeout=15)
+            embs = self.embed([c for _, _, c in todo], timeout=15)
         except Exception:
             return
-        with self.lock:
-            for (nid, _), e in zip(todo, embs):
-                self.db.execute("UPDATE notes SET emb = ? WHERE id = ?", (e.astype(np.float32).tobytes(), nid))
-            self.db.commit()
+        with self._op() as db:                 # the version may have changed meanwhile: match id and time
+            for (nid, created, _), e in zip(todo, embs):
+                db.execute("UPDATE notes SET emb = ? WHERE id = ? AND created IS ? AND emb IS NULL",
+                           (e.astype(np.float32).tobytes(), nid, created))
+            db.commit()
 
     def _fts(self, query, k):
         words = [w for w in "".join(c if c.isalnum() else " " for c in query.lower()).split() if len(w) > 2][:12]
         if not words:
             return []
         q = " OR ".join(f'"{w}"' for w in words)
-        with self.lock:
-            return self.db.execute("SELECT rowid, content FROM notes_fts WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
-                                   (q, k)).fetchall()
+        with self._op() as db:
+            return db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
+                              "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
+                              (q, k)).fetchall()
 
     # ------------------------------------------------------------------ recall (hot path)
     def recall(self, query, k=5, budget=RECALL_BUDGET):
@@ -173,7 +287,7 @@ class LocalMemory:
         if src == "none" and time.monotonic() - t0 < budget:
             try:
                 got = self._fts(query, k)
-                lines, ids, src = [c for _, c in got], [i for i, _ in got], "text"
+                lines, ids, src = [c for _, c, _ in got], [i for i, _, _ in got], "text"
             except Exception as e:
                 err = err or str(e)[:80]
         stats = {"recall_ms": int((time.monotonic() - t0) * 1000), "recall_source": src, "recalled": len(lines)}
@@ -195,9 +309,9 @@ class LocalMemory:
             emb = self.embed([text], timeout=1.0)[0]
         except Exception:
             emb = None                           # filed now, embedded later (_backfill)
-        nid = self._add(text, kind, emb)
-        self.last_written = [nid]
-        audit("remember", content=digest(text), kind=kind, ids=[nid])
+        key = self._add(text, kind, emb)
+        self.last_written = [key]
+        audit("remember", content=digest(text), kind=kind, ids=[key[0]])
         from . import events
         events.emit("memory.file", space="vector", category=kind)
         return {"ok": True, "filed_under": kind}
@@ -213,19 +327,19 @@ class LocalMemory:
                 s = np.stack([np.frombuffer(r[3], np.float32) for r in rows]) @ q if rows else np.array([])
                 i = int(np.argmax(s)) if len(s) else -1
                 if i >= 0 and s[i] >= 0.5:
-                    target = rows[i][0]
+                    target = (rows[i][0], rows[i][4])
             except Exception:
                 got = self._fts(what, 1)
-                target = got[0][0] if got else None
+                target = (got[0][0], got[0][2]) if got else None
         content = self._delete(target) if target is not None else None
         if content is None:
             audit("forget", query=digest(what), found=False)
             return {"ok": False, "detail": "nothing in my own memory matches that"}
         if self.last_written and target in self.last_written:
             self.last_written = None
-        audit("forget", query=digest(what), id=target, content=digest(content))
+        audit("forget", query=digest(what), id=target[0], content=digest(content))
         from . import events
-        events.emit("memory.forget", space="vector", n=1, ids=[str(target)])
+        events.emit("memory.forget", space="vector", n=1, ids=[str(target[0])])
         return {"ok": True, "forgot": content[:120]}
 
     def warm(self):

@@ -73,6 +73,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-devflow.py` | His clones and pull requests, against a stub of GitHub and a local repository (CI runs it) |
 | `test-create.py` | Free creation, against a stubbed CLI (`--live` makes a real job) |
 | `test-browser.py` | His browser's limits, headless, on a local test server |
+| `test-memory-versions.py` | His local memory's versions: consolidate makes a new version, switching back restores the old one exactly, a hot journal recovered only on a private copy, and the version fence with a write and an open reader overlapping |
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
 | `test-motion.py` | Reduced motion, without GL |
