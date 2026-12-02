@@ -19,7 +19,6 @@ import asyncio
 import json
 import os
 import re
-import shutil
 import sys
 import threading
 import time
@@ -233,9 +232,8 @@ class Headless:
             db = os.path.join(self.mem_scratch, "memory.sqlite")
             if fresh and os.path.exists(db):
                 os.unlink(db)
-            elif not os.path.exists(db) and os.path.exists(memmod.DB):
-                shutil.copyfile(memmod.DB, db)
-                os.chmod(db, 0o600)
+            elif not os.path.exists(db):
+                memmod.versions.snapshot(db)      # the version in force, taken under its fence
             m = memmod.LocalMemory(db)
         elif hasattr(m, "use_scratch"):
             m.use_scratch(self.mem_scratch, fresh=fresh)

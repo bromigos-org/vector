@@ -251,6 +251,21 @@ By default his memory is local. It's a SQLite file,
 - "Forget that" removes the last note, or a named one (`forget`).
 - Quiet conversations are summarized into notes.
 
+The local store keeps versions, so a clean-up can be undone in one step:
+
+```bash
+bromigos-holo memory consolidate   # tidy it into a new version, and use that version
+bromigos-holo memory versions      # every version, its notes, and the one in force (*)
+bromigos-holo memory use 1         # switch back: undo the consolidation
+```
+
+- Consolidating merges notes that say the same thing, ignoring case and spacing. It keeps
+  the earliest one. It writes a new file, `vector-memory.vN.sqlite`, beside the store and
+  never changes the old one. Version 1 is the store as it always was.
+- A running VECTOR follows a switch without a restart. Notes filed after a switch go to
+  the version in force, so switching away later leaves them in that version.
+- Old versions are kept until you delete their files.
+
 A plugin can bring another store. bromigos-homelab, for example, brings Gnosis, a memory
 service on your homelab. `[memory] backend` picks the store:
 
