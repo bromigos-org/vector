@@ -237,7 +237,7 @@ class LocalMemory:
         events.emit("memory.forget", space="vector", n=1, ids=[str(target)])
         return {"ok": True, "forgot": content[:120]}
 
-    def correct(self, nid, text, kind=None, quote=None):
+    def correct(self, nid, text, kind=None, *, quote=None):
         """File `text` as the correction of note `nid` (an id from note() or the events feed).
         The original row is never changed; the two notes are linked both ways (note()). A note
         that already has a correction is refused: correct its correction instead, so they chain.
@@ -285,14 +285,14 @@ class LocalMemory:
     def note(self, nid):
         """A note as filed, with its links: corrected_by (the note that replaced it) and
         corrects (the note it replaced), each an id or None. None when there's no such note."""
-        with self.lock:
-            row = self.db.execute("SELECT id, content, kind, created FROM notes WHERE id = ?", (nid,)).fetchone()
-            if row is None:
-                return None
-            by = self.db.execute("SELECT correction FROM corrections WHERE original = ?", (nid,)).fetchone()
-            of = self.db.execute("SELECT original FROM corrections WHERE correction = ?", (nid,)).fetchone()
+        with self.lock:                          # one statement: the note and its links as of one moment
+            row = self.db.execute("SELECT n.id, n.content, n.kind, n.created, b.correction, o.original FROM notes n "
+                                  "LEFT JOIN corrections b ON b.original = n.id "
+                                  "LEFT JOIN corrections o ON o.correction = n.id WHERE n.id = ?", (nid,)).fetchone()
+        if row is None:
+            return None
         return {"id": row[0], "content": row[1], "kind": row[2], "created": row[3],
-                "corrected_by": by[0] if by else None, "corrects": of[0] if of else None}
+                "corrected_by": row[4], "corrects": row[5]}
 
     def warm(self):
         def go():

@@ -169,7 +169,7 @@ read them.
 | `warm()`, `refresh()` | Warms the hot path, or reloads |
 | `last_written` | The ids of the last note |
 | `use_scratch(folder, fresh=False)` | Optional. Keeps local files in `folder`, for the evals |
-| `correct(id, text, quote=None)`, `note(id)` | Optional; the core's local store has them. `correct` files `text` as a new note that replaces note `id` and returns `{"ok": ..., "id" or "detail"}`. The original is never changed. With `quote`, it refuses unless note `id` still has those words. `note` returns a note with `corrected_by` and `corrects`, the ids of the notes on either side of a correction |
+| `correct(id, text, kind=None, *, quote=None)`, `note(id)` | Optional; the core's local store has them. `correct` files `text` as a new note that replaces note `id` and returns `{"ok": ..., "id" or "detail"}`. The original is never changed. With `quote` (by keyword only), it refuses unless note `id` still has those words. `note` returns a note with `corrected_by` and `corrects`, the ids of the notes on either side of a correction |
 
 The core's helpers in `holo.vector.memory` are there to use:
 

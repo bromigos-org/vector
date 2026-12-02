@@ -84,12 +84,17 @@ except Exception as e:
 QUOTE = "The standup is at 9:30 on Tuesdays, says the team page."
 mem.remember(QUOTE, kind="rule")
 orig = newest(mem)
+# the endpoint is down, so give the original an embedding as _backfill would once it's up: the
+# snapshot below then shows a correction leaves it in place, not just that it stays empty
+mem.db.execute("UPDATE notes SET emb = ? WHERE id = ?", (bytes(range(16)), orig))
+mem.db.commit()
 before = row(mem, orig)
 out = mem.correct(orig, "The standup moved to 10:00 on Tuesdays.")
 ok(out.get("ok") is True and out.get("corrects") == orig, "correct() files the correction", str(out))
 fix = out.get("id")
 ok(fix is not None and fix != orig, "the correction is a new note, not the original rewritten", f"{orig} -> {fix}")
 ok(row(mem, orig) == before, "the original row is unchanged: words, kind, time, embedding")
+ok(row(mem, orig)[4] == bytes(range(16)), "the original keeps its embedding")
 ok(row(mem, orig)[1] == QUOTE, "the original keeps its source quote word for word")
 a, b = mem.note(orig), mem.note(fix)
 ok(a["corrected_by"] == fix and a["corrects"] is None, "the original links to its correction", str(a))
@@ -128,6 +133,11 @@ out = mem.correct(99999, "Nothing has this id at all.")
 ok(out.get("ok") is False and count(mem) == n0, "a missing id is refused", str(out))
 out = mem.correct(fix, "The standup moved again, to 10:30.", quote="The standup is at 9:30 on Tuesdays.")
 ok(out.get("ok") is False and count(mem) == n0, "a quote that isn't the note's words is refused", str(out))
+try:                                       # the third positional argument is kind, so quote is by keyword only
+    mem.correct(fix, "The standup moved again, to 10:30.", "rule", "The standup is at 9:30 on Tuesdays.")
+    ok(False, "a quote passed by position is refused, not taken as something else")
+except TypeError:
+    ok(count(mem) == n0, "a quote passed by position is refused, not taken as something else")
 for wrong in (str(orig), True, None, float(orig)):
     try:
         mem.correct(wrong, "A correction with a bad id.")
@@ -167,6 +177,8 @@ ok(mem.db.execute("SELECT count(*) FROM corrections WHERE original = ? OR correc
                   (plant, plant)).fetchone()[0] == 0, "no link names the forgotten note")
 mem.remember("A note filed after the forgetting, about lunch.")
 reused = newest(mem)
+ok(reused == plant, "the later note reuses the forgotten note's id, so the next checks exercise reuse",
+   f"id {reused} (forgotten was {plant})")
 ok(mem.note(reused)["corrects"] is None and mem.note(reused)["corrected_by"] is None,
    "a later note that reuses the id has no links", f"id {reused} (forgotten was {plant})")
 out = mem.correct(reused, "The plant correction, sent to the old id.", quote="The office plant is watered by the cleaners.")
