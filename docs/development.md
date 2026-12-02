@@ -75,6 +75,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-browser.py` | His browser's limits, headless, on a local test server |
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
+| `test-memory.py` | Corrections in his own memory: the original note stays as filed and links both ways to its correction, in a throwaway home with the model endpoint down |
 | `test-motion.py` | Reduced motion, without GL |
 | `test-launcher-entries.py` | The app launcher entries (the package build runs it) |
 | `test-launcher-verbs.py` | The launcher's `stop [now]`, `restart [now]` and usage (the package build runs it) |

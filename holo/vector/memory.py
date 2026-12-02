@@ -3,6 +3,8 @@
   recall(query, k, budget) -> (lines, stats)   the hot path, never longer than `budget` s
   remember(text, kind)     -> {"ok", ...}       returns at once
   forget(what)             -> {"ok", ...}       "" or "that": the last thing filed
+  correct(id, text)        -> {"ok", ...}       LocalMemory: files a correction, keeps the original
+  note(id)                 -> dict | None       LocalMemory: a note and its correction links
   summarize(turns)                              end of a conversation: keep its durable facts
   warm(), refresh(), last_written
 
@@ -11,6 +13,9 @@ a plugin's name. auto takes the first store a plugin registered (the operator's 
 docs/plugins.md), else LocalMemory: SQLite in ~/.local/share/bromigos/vector-memory.sqlite
 with embeddings from the model endpoint (llm.py; recall by cosine), falling back to
 full-text search when the endpoint can't embed in time.
+
+A correction never overwrites: the original note keeps its words (its source quote), kind
+and time, and the table `corrections` links it to the note that replaced it, both ways.
 
 Every remember, forget, recall and search is written to the audit log with the text
 hashed and truncated, never in full. Protected safety code (guard.py).
@@ -100,6 +105,8 @@ class LocalMemory:
             CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT NOT NULL, kind TEXT,
                                               created REAL, emb BLOB);
             CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(content, content='notes', content_rowid='id');
+            CREATE TABLE IF NOT EXISTS corrections (original INTEGER PRIMARY KEY, correction INTEGER NOT NULL UNIQUE,
+                                                    created REAL);
         """)
         self.lock = threading.Lock()
         self.ctx = ssl_ctx()
@@ -128,6 +135,8 @@ class LocalMemory:
             if row:
                 self.db.execute("INSERT INTO notes_fts (notes_fts, rowid, content) VALUES ('delete', ?, ?)", (nid, row[0]))
                 self.db.execute("DELETE FROM notes WHERE id = ?", (nid,))
+                # its links go with it: a later note that reuses the id must not inherit them
+                self.db.execute("DELETE FROM corrections WHERE original = ? OR correction = ?", (nid, nid))
                 self.db.commit()
             return row[0] if row else None
 
@@ -227,6 +236,63 @@ class LocalMemory:
         from . import events
         events.emit("memory.forget", space="vector", n=1, ids=[str(target)])
         return {"ok": True, "forgot": content[:120]}
+
+    def correct(self, nid, text, kind=None, quote=None):
+        """File `text` as the correction of note `nid` (an id from note() or the events feed).
+        The original row is never changed; the two notes are linked both ways (note()). A note
+        that already has a correction is refused: correct its correction instead, so they chain.
+        `quote`, when given, is the original's words as the caller read them: refused if note
+        `nid` no longer has them (forgotten, and its id reused by a later note)."""
+        if not isinstance(nid, int) or isinstance(nid, bool):
+            raise ValueError("a note id is an integer")
+        text = " ".join((text or "").split())[:400]
+        if len(text) < 4:
+            raise ValueError("nothing to correct with")
+        try:
+            emb = self.embed([text], timeout=1.0)[0]
+        except Exception:
+            emb = None                           # filed now, embedded later (_backfill)
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")   # the checks and the writes are one transaction
+            try:
+                row = self.db.execute("SELECT kind, content FROM notes WHERE id = ?", (nid,)).fetchone()
+                if row is not None and quote is not None and row[1] != quote:
+                    row = None                   # not the note the caller read
+                later = self.db.execute("SELECT correction FROM corrections WHERE original = ?", (nid,)).fetchone()
+                if row is None or later:
+                    self.db.rollback()
+                    why = (f"note {nid} is already corrected by note {later[0]}" if later
+                           else "nothing in my own memory has that id")
+                    audit("correct", id=nid, content=digest(text), found=row is not None, ok=False)
+                    return {"ok": False, "detail": why}
+                kind = kind or row[0] or "note"
+                now = time.time()
+                cur = self.db.execute("INSERT INTO notes (content, kind, created, emb) VALUES (?, ?, ?, ?)",
+                                      (text, kind, now, emb.astype(np.float32).tobytes() if emb is not None else None))
+                new = cur.lastrowid
+                self.db.execute("INSERT INTO notes_fts (rowid, content) VALUES (?, ?)", (new, text))
+                self.db.execute("INSERT INTO corrections (original, correction, created) VALUES (?, ?, ?)", (nid, new, now))
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+        self.last_written = [new]                # "forget that" takes the correction back, not the original
+        audit("correct", id=nid, correction=new, content=digest(text), kind=kind)
+        from . import events
+        events.emit("memory.file", space="vector", category=kind)
+        return {"ok": True, "id": new, "corrects": nid, "filed_under": kind}
+
+    def note(self, nid):
+        """A note as filed, with its links: corrected_by (the note that replaced it) and
+        corrects (the note it replaced), each an id or None. None when there's no such note."""
+        with self.lock:
+            row = self.db.execute("SELECT id, content, kind, created FROM notes WHERE id = ?", (nid,)).fetchone()
+            if row is None:
+                return None
+            by = self.db.execute("SELECT correction FROM corrections WHERE original = ?", (nid,)).fetchone()
+            of = self.db.execute("SELECT original FROM corrections WHERE correction = ?", (nid,)).fetchone()
+        return {"id": row[0], "content": row[1], "kind": row[2], "created": row[3],
+                "corrected_by": by[0] if by else None, "corrects": of[0] if of else None}
 
     def warm(self):
         def go():
