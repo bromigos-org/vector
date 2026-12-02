@@ -108,9 +108,9 @@ def crash_mid_write(path):
 
 
 # ---------------------------------------------------------------- consolidate, then switch back
+ok(memory.DB == os.path.join(HOME, ".local/share/bromigos/vector-memory.sqlite"),   # as imported, before case()
+   "version 1 is the store as it always was", memory.DB)
 case()
-ok(memory.DB == os.path.join(HOME, ".local/share/bromigos/vector-memory.sqlite"),
-   "version 1 is the store as it always was")
 m = memory.LocalMemory()
 for text in ("Sir takes his tea without sugar", "sir takes his  TEA without sugar", "The den lights dim at ten",
              "Sir takes his tea without sugar"):
@@ -287,6 +287,31 @@ m._add("Filed in the new version two", "note", None)
 ok("Filed in the new version two" in [x[1] for x in rows(versions.path_of(2))],
    "and writes to the new file", str(rows(versions.path_of(2))))
 
+# ---------------------------------------------------------------- a deleted version's journal left behind
+case("stale-journal")
+m = memory.LocalMemory()
+for text in ("Sir's umbrella is by the door", "The bins go out on Tuesday"):
+    m._add(text, "note", None)
+versions.consolidate()
+m._add("Filed in version two", "note", None)
+m.db.close()
+m.db = m.path = None
+crash_mid_write(versions.path_of(2))                             # a crashed write on version 2
+stale = versions.path_of(2) + "-journal"
+jnl = sha(stale)
+os.unlink(versions.path_of(2))                                   # then someone deletes version 2, not its journal
+r = versions.consolidate()                                       # from version 1 again
+new = versions.path_of(r["to"])
+ok(not any(os.path.exists(new + side) for side in versions.SIDE),
+   "a new version never sits beside a deleted version's journal", f"version {r['to']}: {os.listdir(store_dir())}")
+try:
+    got = [x[1] for x in memory.LocalMemory()._rows()]
+except sqlite3.DatabaseError as e:
+    got = [f"error: {e}"]
+ok(sorted(got) == ["Sir's umbrella is by the door", "The bins go out on Tuesday"],
+   "and reads exactly the notes it was made from", str(got))
+ok(os.path.exists(stale) and sha(stale) == jnl, "the left-over journal is not touched")
+
 # ---------------------------------------------------------------- forget while another writer replaces the note
 case("forget-race")
 m = memory.LocalMemory()
@@ -335,7 +360,7 @@ ok(race.get("tried") and not (race["replaced"] and "The other writer's note" not
    "forget never deletes a note another writer put under the same id meanwhile", f"{race} {left} {out}")
 ok(out["ok"] and "Sir's spare key is under the mat" not in left, "and forgets its own note", f"{out} {left}")
 try:
-    other.execute("INSERT INTO notes_fts (notes_fts) VALUES ('integrity-check')")
+    other.execute("INSERT INTO notes_fts (notes_fts, rank) VALUES ('integrity-check', 1)")   # against notes
     fts_ok = True
 except sqlite3.DatabaseError:
     fts_ok = False

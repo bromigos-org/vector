@@ -12,7 +12,8 @@ follows a switch without a restart.
 
 Consolidation merges notes that say the same thing (the same words, ignoring case and spacing):
 the earliest is kept, with its id, kind and time, and an embedding from a duplicate when it has
-none. It writes a new file and never opens the old one for writing.
+none. It writes a new file and never opens the old one for writing. The new number is one that no file
+uses, a deleted version's journal or WAL included: SQLite would apply those to the new file.
 
 The fence: vector-memory.lock, an flock. Every LocalMemory operation, opening the store included,
 holds it shared; consolidate, versions, use and snapshot hold it exclusive while they copy the
@@ -88,6 +89,8 @@ def consolidate(base=None):
         with fence(True, base):
             was = current(base)
             n = max(versions(base)) + 1
+            while any(os.path.exists(path_of(n, base) + side) for side in ("", ".part") + SIDE):
+                n += 1                          # a deleted version's journal: SQLite would apply it to ours
             copy = _private_copy(path_of(was, base), tmp, "source.sqlite")
             rows = []
             if copy:
