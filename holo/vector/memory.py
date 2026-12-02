@@ -10,8 +10,9 @@ Memory() picks the store: vector.toml [memory] backend = "auto" (default) | "loc
 a plugin's name. auto takes the first store a plugin registered (the operator's Gnosis,
 docs/plugins.md), else LocalMemory: SQLite in ~/.local/share/bromigos/vector-memory.sqlite
 with embeddings from the model endpoint (llm.py; recall by cosine), falling back to
-full-text search when the endpoint can't embed in time. The local store is versioned
-(memory_versions.py): a consolidation writes a new version, and switching back undoes it. Each
+full-text search when the endpoint can't embed in time. The local store is versioned: a
+consolidation (memory_versions.py) writes a new version, and switching back undoes it. Which file is
+in force, its schema and the fence are here, in protected code (see "Versions" below). Each
 operation holds the versions' shared fence and uses the version in force, so a running VECTOR
 follows a switch; a note is known by its id and creation time, never its id alone, because the
 same id can name another note in another version.
@@ -20,9 +21,11 @@ Every remember, forget, recall and search is written to the audit log with the t
 hashed and truncated, never in full. Protected safety code (guard.py).
 """
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import ssl
 import threading
@@ -32,13 +35,94 @@ import urllib.request
 import numpy as np
 
 from . import llm
-from . import memory_versions as versions
 
 AUDIT = os.path.expanduser("~/.local/state/bromigos/vector-audit.log")
-DB = versions.DB                                  # version 1; the one in force: versions.current()
+DB = os.path.expanduser("~/.local/share/bromigos/vector-memory.sqlite")   # version 1; in force: current()
 CA = os.path.expanduser("~/.config/homelab/homelab-ca.crt")
 RECALL_BUDGET = 0.2
 MIN_SCORE = 0.45
+
+
+# ---------------------------------------------------------------------- Versions
+# Version 1 is DB, the store as it always was; version N > 1 is vector-memory.vN.sqlite beside it.
+# The number in force is in vector-memory.current (no file, or a version that doesn't exist: 1).
+# The fence is vector-memory.lock, an flock: every LocalMemory operation, opening the store
+# included, holds it shared; memory_versions.py holds it exclusive while it copies a store or
+# moves the pointer.
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT NOT NULL, kind TEXT,
+                                      created REAL, emb BLOB);
+    CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(content, content='notes', content_rowid='id');
+"""
+
+
+def _stem(base):
+    return base[:-len(".sqlite")] if base.endswith(".sqlite") else base
+
+
+def path_of(n, base=None):
+    """The file of version n."""
+    base = base or DB
+    return base if int(n) == 1 else f"{_stem(base)}.v{int(n)}.sqlite"
+
+
+def _pointer(base):
+    return _stem(base) + ".current"
+
+
+@contextlib.contextmanager
+def fence(exclusive=False, base=None):
+    """The version fence (see above). Not re-entrant: never take it twice in one thread."""
+    base = base or DB
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    fd = os.open(_stem(base) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+    finally:
+        os.close(fd)                            # releases the lock
+
+
+def versions(base=None):
+    """The version numbers, in order. 1 is always one (an empty store until it's written)."""
+    base = base or DB
+    d, name = os.path.split(_stem(base))
+    pat = re.compile(re.escape(name) + r"\.v(\d+)\.sqlite$")
+    try:
+        found = {int(m.group(1)) for m in map(pat.match, os.listdir(d)) if m}
+    except OSError:
+        found = set()
+    return sorted({1} | {n for n in found if n > 1})
+
+
+def current(base=None):
+    """The version in force: the pointer's, when that version exists, else 1."""
+    base = base or DB
+    try:
+        with open(_pointer(base)) as f:
+            n = int(f.read().strip())
+    except (OSError, ValueError):
+        return 1
+    return n if n in versions(base) else 1
+
+
+def set_current(n, base=None):
+    """Put version n in force (the exclusive fence held)."""
+    base = base or DB
+    tmp = _pointer(base) + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(f"{int(n)}\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, _pointer(base))
+
+
+def _identity(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
 
 
 def digest(text):
@@ -95,11 +179,11 @@ def Memory():  # noqa: N802  (called like the class it used to be)
 
 class LocalMemory:
     """SQLite on this machine: notes, their embeddings, and a full-text index. With no path, the
-    version in force (memory_versions.py); with one, that file alone (the evals' scratch copy)."""
+    version in force (Versions, above); with one, that file alone (the evals' scratch copy)."""
 
     def __init__(self, path=None):
         self.fixed = path
-        self.path = self.db = None
+        self.path = self.db = self.ident = None
         self.lock = threading.Lock()
         self.ctx = ssl_ctx()
         self.last_written = None               # [(id, created)] of the last note filed
@@ -115,15 +199,15 @@ class LocalMemory:
         self.db = sqlite3.connect(path, check_same_thread=False)
         if new:
             os.chmod(path, 0o600)
-        self.db.executescript(versions.SCHEMA)
-        self.path = path
+        self.db.executescript(SCHEMA)
+        self.path, self.ident = path, _identity(path)
 
     @contextlib.contextmanager
     def _op(self):
         """One store operation: the thread lock, the shared version fence, the version in force."""
-        with self.lock, (contextlib.nullcontext() if self.fixed else versions.fence()):
-            path = self.fixed or versions.path_of(versions.current())
-            if path != self.path:
+        with self.lock, (contextlib.nullcontext() if self.fixed else fence()):
+            path = self.fixed or path_of(current())
+            if path != self.path or _identity(path) != self.ident:   # another version, or the file replaced
                 self._open(path)
             try:
                 yield self.db
@@ -151,11 +235,12 @@ class LocalMemory:
     def _delete(self, key):
         nid, created = key
         with self._op() as db:
+            db.execute("BEGIN IMMEDIATE")      # the check and the delete in one write transaction
             row = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", (nid, created)).fetchone()
             if row:
                 db.execute("INSERT INTO notes_fts (notes_fts, rowid, content) VALUES ('delete', ?, ?)", (nid, row[0]))
-                db.execute("DELETE FROM notes WHERE id = ?", (nid,))
-                db.commit()
+                db.execute("DELETE FROM notes WHERE id = ? AND created IS ?", (nid, created))
+            db.commit()
             return row[0] if row else None
 
     def _backfill(self):

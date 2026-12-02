@@ -58,8 +58,8 @@ def case(name=None):
     """A store of its own for each case; the first, the default one (the command line's)."""
     d = os.path.join(HOME, ".local/share/bromigos", *([name] if name else []))
     os.makedirs(d, exist_ok=True)
-    versions.DB = os.path.join(d, "vector-memory.sqlite")
-    return versions.DB
+    memory.DB = os.path.join(d, "vector-memory.sqlite")
+    return memory.DB
 
 
 def rows(path):
@@ -82,7 +82,7 @@ def cli(*args):
 
 
 def store_dir():
-    return os.path.dirname(versions.DB)
+    return os.path.dirname(memory.DB)
 
 
 CRASH = r"""
@@ -109,7 +109,7 @@ def crash_mid_write(path):
 
 # ---------------------------------------------------------------- consolidate, then switch back
 case()
-ok(versions.DB == memory.DB == os.path.join(HOME, ".local/share/bromigos/vector-memory.sqlite"),
+ok(memory.DB == os.path.join(HOME, ".local/share/bromigos/vector-memory.sqlite"),
    "version 1 is the store as it always was")
 m = memory.LocalMemory()
 for text in ("Sir takes his tea without sugar", "sir takes his  TEA without sugar", "The den lights dim at ten",
@@ -141,7 +141,7 @@ r = cli("use", "7")
 ok(r.returncode == 1 and versions.current() == 1, "use refuses a version that doesn't exist", r.stdout + r.stderr)
 ok(cli("use").returncode == 2 and cli("consolidate", "now").returncode == 2, "a wrong command prints the usage")
 ok(oct(os.stat(versions.path_of(2)).st_mode & 0o777) == "0o600" and
-   oct(os.stat(versions._pointer(versions.DB)).st_mode & 0o777) == "0o600", "the new version and pointer are private")
+   oct(os.stat(versions._pointer(memory.DB)).st_mode & 0o777) == "0o600", "the new version and pointer are private")
 ok(not [f for f in os.listdir(store_dir()) if f.startswith(".vector-memory-") or f.endswith((".part", ".tmp"))],
    "no scratch files are left beside the store", str(os.listdir(store_dir())))
 
@@ -271,6 +271,86 @@ ok(len(got) == 3 and not any("uncommitted" in str(x[1]) for x in got),
    "the new version holds the committed notes only", f"{len(got)} rows")
 ok(len(seen.get("rows", [])) == 3 and not any("uncommitted" in x[1] for x in seen["rows"]),
    "the reader then reads the committed notes")
+
+# ---------------------------------------------------------------- a version number used again
+case("reused")
+m = memory.LocalMemory()
+m._add("Sir's bike is in the shed", "note", None)
+versions.consolidate()
+ok(len(m._rows()) == 1, "an open store reads version 2")      # holds version 2's file open
+os.unlink(versions.path_of(2))                                   # someone deletes version 2: 1 is in force
+memory.LocalMemory()._add("Filed in version one after the delete", "note", None)
+versions.consolidate()                                           # a new version 2, from version 1
+got = [x[1] for x in m._rows()]
+ok(len(got) == 2, "the open store reads the new version 2, not the deleted file it had open", str(got))
+m._add("Filed in the new version two", "note", None)
+ok("Filed in the new version two" in [x[1] for x in rows(versions.path_of(2))],
+   "and writes to the new file", str(rows(versions.path_of(2))))
+
+# ---------------------------------------------------------------- forget while another writer replaces the note
+case("forget-race")
+m = memory.LocalMemory()
+m.embed = lambda texts, timeout=5.0: (_ for _ in ()).throw(OSError("endpoint unreachable"))
+m.remember("Sir's spare key is under the mat")
+nid, created = m.last_written[0]
+other = sqlite3.connect(versions.path_of(1), timeout=0.2)        # another process's connection
+race = {}
+
+
+class Interleave:
+    """m's connection; after forget's check, before its delete, the other connection replaces the note
+    under the same id."""
+
+    def __init__(self, con):
+        self.con = con
+
+    def execute(self, sql, *a):
+        if "VALUES ('delete'" in sql and "tried" not in race:
+            race["tried"] = True
+            try:
+                other.execute("INSERT INTO notes_fts (notes_fts, rowid, content) VALUES ('delete', ?, ?)",
+                              (nid, "Sir's spare key is under the mat"))
+                other.execute("DELETE FROM notes WHERE id = ?", (nid,))
+                other.execute("INSERT INTO notes (id, content, kind, created) VALUES (?, ?, 'note', ?)",
+                              (nid, "The other writer's note", created + 1))
+                other.execute("INSERT INTO notes_fts (rowid, content) VALUES (?, ?)", (nid, "The other writer's note"))
+                other.commit()
+                race["replaced"] = True
+            except sqlite3.OperationalError:                    # locked: forget's write transaction holds it
+                other.rollback()
+                race["replaced"] = False
+        return self.con.execute(sql, *a)
+
+    def __getattr__(self, name):
+        return getattr(self.con, name)
+
+
+m.db = Interleave(m.db)
+try:
+    out = m.forget("that")
+except sqlite3.DatabaseError as e:              # without one write transaction: the index's delete goes wrong
+    out = {"ok": False, "error": str(e)}
+left = [x[1] for x in rows(versions.path_of(1))]
+ok(race.get("tried") and not (race["replaced"] and "The other writer's note" not in left),
+   "forget never deletes a note another writer put under the same id meanwhile", f"{race} {left} {out}")
+ok(out["ok"] and "Sir's spare key is under the mat" not in left, "and forgets its own note", f"{out} {left}")
+try:
+    other.execute("INSERT INTO notes_fts (notes_fts) VALUES ('integrity-check')")
+    fts_ok = True
+except sqlite3.DatabaseError:
+    fts_ok = False
+ok(fts_ok, "the full-text index still matches the notes")
+other.close()
+
+# ---------------------------------------------------------------- blank notes are not duplicates
+case("blank")
+m = memory.LocalMemory()
+for text in ("   ", "Lunch is at noon", "lunch is  at noon", " \t "):
+    m._add(text, "note", None)
+r = versions.consolidate()
+got = [x[1] for x in rows(versions.path_of(2))]
+ok(got == ["   ", "Lunch is at noon", " \t "] and r["merged"] == 1,
+   "consolidation merges only the duplicate, and keeps notes with no words", f"{got} {r}")
 
 print(f"\n{'all passed' if not BAD[0] else f'{BAD[0]} FAILED'}")
 sys.exit(1 if BAD[0] else 0)

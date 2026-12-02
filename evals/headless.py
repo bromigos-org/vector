@@ -59,6 +59,7 @@ def live_build_busy():
 
 from holo.vector import brain_pai, events, shell, tools  # noqa: E402
 from holo.vector import memory as memmod  # noqa: E402
+from holo.vector import memory_versions  # noqa: E402
 from holo.vector import text as vtext  # noqa: E402
 
 # Tools that only read: they run for real.
@@ -233,7 +234,7 @@ class Headless:
             if fresh and os.path.exists(db):
                 os.unlink(db)
             elif not os.path.exists(db):
-                memmod.versions.snapshot(db)      # the version in force, taken under its fence
+                memory_versions.snapshot(db)      # the version in force, taken under its fence
             m = memmod.LocalMemory(db)
         elif hasattr(m, "use_scratch"):
             m.use_scratch(self.mem_scratch, fresh=fresh)

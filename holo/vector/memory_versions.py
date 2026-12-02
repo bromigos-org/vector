@@ -6,8 +6,9 @@
 
 Version 1 is the store as it always was (~/.local/share/bromigos/vector-memory.sqlite); version
 N > 1 is vector-memory.vN.sqlite beside it. The number in force is in vector-memory.current (no
-file: 1). LocalMemory (memory.py) reads it on every operation, so a running VECTOR follows a
-switch without a restart.
+file: 1). Which file is in force, its schema and the fence live in memory.py (protected code);
+this module only uses them. LocalMemory reads the pointer on every operation, so a running VECTOR
+follows a switch without a restart.
 
 Consolidation merges notes that say the same thing (the same words, ignoring case and spacing):
 the earliest is kept, with its id, kind and time, and an embedding from a duplicate when it has
@@ -19,82 +20,17 @@ store or move the pointer. A store left with a hot journal (a crash mid-write) i
 journal, under the fence, and recovered on the private copy: the source and its journal are never
 touched, and no reader can recover it while the copy is taken.
 """
-import contextlib
-import fcntl
 import os
-import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import time
 
-DB = os.path.expanduser("~/.local/share/bromigos/vector-memory.sqlite")
-SCHEMA = """
-    CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT NOT NULL, kind TEXT,
-                                      created REAL, emb BLOB);
-    CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(content, content='notes', content_rowid='id');
-"""
+from . import memory
+from .memory import SCHEMA, _pointer, current, fence, path_of, set_current as _set_current, versions  # noqa: F401
+
 SIDE = ("-journal", "-wal", "-shm")           # SQLite's files beside a database
-
-
-def _stem(base):
-    return base[:-len(".sqlite")] if base.endswith(".sqlite") else base
-
-
-def path_of(n, base=None):
-    """The file of version n."""
-    base = base or DB
-    return base if int(n) == 1 else f"{_stem(base)}.v{int(n)}.sqlite"
-
-
-def _pointer(base):
-    return _stem(base) + ".current"
-
-
-@contextlib.contextmanager
-def fence(exclusive=False, base=None):
-    """The version fence (see above). Not re-entrant: never take it twice in one thread."""
-    base = base or DB
-    os.makedirs(os.path.dirname(base), exist_ok=True)
-    fd = os.open(_stem(base) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
-        yield
-    finally:
-        os.close(fd)                            # releases the lock
-
-
-def versions(base=None):
-    """The version numbers, in order. 1 is always one (an empty store until it's written)."""
-    base = base or DB
-    d, name = os.path.split(_stem(base))
-    pat = re.compile(re.escape(name) + r"\.v(\d+)\.sqlite$")
-    try:
-        found = {int(m.group(1)) for m in map(pat.match, os.listdir(d)) if m}
-    except OSError:
-        found = set()
-    return sorted({1} | {n for n in found if n > 1})
-
-
-def current(base=None):
-    """The version in force: the pointer's, when that version exists, else 1."""
-    base = base or DB
-    try:
-        with open(_pointer(base)) as f:
-            n = int(f.read().strip())
-    except (OSError, ValueError):
-        return 1
-    return n if n in versions(base) else 1
-
-
-def _set_current(n, base):
-    tmp = _pointer(base) + ".tmp"
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        f.write(f"{int(n)}\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, _pointer(base))
 
 
 def _private_copy(src, tmp, name):
@@ -132,7 +68,8 @@ def tidy(rows):
     kept, seen = [], {}
     for nid, content, kind, created, emb in rows:
         key = " ".join((content or "").lower().split())
-        if not key:
+        if not key:                             # a blank note has nothing to match: kept as it is
+            kept.append((nid, content, kind, created, emb))
             continue
         if key in seen:
             i = seen[key]
@@ -146,7 +83,7 @@ def tidy(rows):
 
 def consolidate(base=None):
     """Tidy the version in force into a new version and make it current. The old one is left as it is."""
-    base = base or DB
+    base = base or memory.DB
     with _tmpdir(base) as tmp:
         with fence(True, base):
             was = current(base)
@@ -180,7 +117,7 @@ def consolidate(base=None):
 
 def use(n, base=None):
     """Switch to version n."""
-    base = base or DB
+    base = base or memory.DB
     n = int(n)
     with fence(True, base):
         have = versions(base)
@@ -194,7 +131,7 @@ def use(n, base=None):
 def listing(base=None):
     """Every version: its number, notes, file time and whether it's in force. The copies are taken
     under the fence (a write can't land halfway through one) and counted after it."""
-    base = base or DB
+    base = base or memory.DB
     with _tmpdir(base) as tmp:
         with fence(True, base):
             now = current(base)
@@ -217,7 +154,7 @@ def listing(base=None):
 
 def snapshot(dst, base=None):
     """A consistent copy of the version in force at dst (the evals' scratch store). False: no store yet."""
-    base = base or DB
+    base = base or memory.DB
     with _tmpdir(base) as tmp:
         with fence(True, base):
             copy = _private_copy(path_of(current(base), base), tmp, "snap.sqlite")
