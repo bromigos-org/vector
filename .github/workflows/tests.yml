@@ -75,6 +75,9 @@ jobs:
       - name: The local voice, faked (game signs, the setting, pinned models, the worker's life)
         run: python3 tools/test-local-voice.py
 
+      - name: Memory versions (consolidate, switch back, crash recovery, concurrent writes)
+        run: python3 tools/test-memory-versions.py
+
       - name: The launcher
         run: |
           python3 tools/test-launcher-verbs.py
