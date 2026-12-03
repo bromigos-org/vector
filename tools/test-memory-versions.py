@@ -15,6 +15,7 @@ is called (the backfill case replaces the embedding call, see there). Exit 1 on 
 """
 import hashlib
 import os
+import site
 import sqlite3
 import subprocess
 import sys
@@ -27,6 +28,9 @@ REPO = os.path.dirname(HERE)
 TMP = tempfile.mkdtemp(prefix="vector-memory-versions-test-")
 HOME = os.path.join(TMP, "home")
 os.makedirs(HOME)
+# The packages installed with `pip install --user` (numpy, in CI) live under the real HOME:
+# kept for the child processes, whose HOME is the test's own.
+os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())
 os.environ.update(HOME=HOME, XDG_STATE_HOME=os.path.join(HOME, ".local/state"),
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"))
 sys.path.insert(0, REPO)
