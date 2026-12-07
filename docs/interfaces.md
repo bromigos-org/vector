@@ -137,6 +137,12 @@ tools.
 - It never binds to all interfaces or to loopback.
 - It accepts only the client networks it's told about.
 - It logs every request without the token or the body.
+- It can sit behind your lab's TLS front door: a reverse proxy that ends TLS with your lab's
+  certificate and forwards `vector-mcp.<your LAN domain>` to this port. That name is on its
+  DNS-rebinding list. Once the private overlay's `vector_mcp.proxies` lists the front door's
+  addresses, only the front door may connect, so the token never crosses the LAN in clear. The
+  client network is then checked on the client the front door forwarded (the right-most
+  `X-Forwarded-For` entry that isn't a proxy). `tools/test-mcp-lan.py` checks the gate.
 
 The module's docstring lists its settings. The package doesn't start either server.
 
