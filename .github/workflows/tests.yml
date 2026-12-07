@@ -41,6 +41,9 @@ jobs:
       - name: The privacy guard
         run: python3 tools/test-privacy-guard.py
 
+      - name: The package's restart.d drop-in (bromigos update restarts his user services)
+        run: python3 tools/test-package-restartd.py
+
       - name: VECTOR's LAN tool server's gate (direct, and behind the lab's TLS front door)
         run: python3 tools/test-mcp-lan.py
 
