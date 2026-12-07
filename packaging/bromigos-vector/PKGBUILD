@@ -81,6 +81,8 @@ package() {
   ln -s /usr/lib/bromigos/vector/bin/bromigos-holo "$pkgdir/usr/bin/bromigos-holo"
   install -Dm0644 -t "$pkgdir/usr/share/doc/$pkgname/" "$_root/README.md" "$_root"/docs/*.md
   install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" "$_root/LICENSE-MIT" "$_root/LICENSE-APACHE"
+  # the user services `bromigos update` restarts after an upgrade (restart.toml; tools/test-package-restartd.py)
+  install -Dm0644 "$_root/packaging/bromigos-vector/restart.toml" "$pkgdir/usr/share/bromigos/restart.d/bromigos-vector.toml"
   # bytecode now: /usr/lib is read-only to the user, so Python could never cache it
   python -m compileall -q -o 0 -o 1 -s "$pkgdir" -p / "$lib/holo" "$lib/evals" "$lib/tools" "$lib/lib" >/dev/null
 }

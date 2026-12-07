@@ -144,7 +144,10 @@ tools.
   client network is then checked on the client the front door forwarded (the right-most
   `X-Forwarded-For` entry that isn't a proxy). `tools/test-mcp-lan.py` checks the gate.
 
-The module's docstring lists its settings. The package doesn't start either server.
+The module's docstring lists its settings. The package doesn't start either server. When
+the LAN server runs as the user service `bromigos-vector-mcp`, `bromigos update` restarts it
+after the package upgrades, so the new code serves at once
+(`packaging/bromigos-vector/restart.toml`).
 
 ## In a terminal, without the desktop (bromigOS Field Kit)
 

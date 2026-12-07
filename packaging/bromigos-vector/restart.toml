@@ -1,0 +1,16 @@
+# What `bromigos update` (and `bromigos restart`) restarts after bromigos-vector upgrades:
+# installed as /usr/share/bromigos/restart.d/bromigos-vector.toml (bromigOS core/README.md,
+# "What other packages restart"). VECTOR himself is bromigOS's own piece (`vector`); these are
+# the user services that run this package's code from /usr/lib/bromigos/vector with a venv's
+# Python, so a new package never replaces their program and nothing else would restart them.
+# Each is `try-restart`ed only when it's running and older than the package.
+package = "bromigos-vector"
+
+# His tools on the LAN for Hermes (holo/vector/mcp_lan.py). Stateless: a call in flight is
+# retried by Hermes, which reconnects by itself.
+[[unit]]
+name = "bromigos-vector-mcp.service"
+
+# The health exporter (tools/vector-exporter.py): Prometheus scrapes again on its next tick.
+[[unit]]
+name = "bromigos-vector-exporter.service"

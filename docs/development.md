@@ -172,7 +172,10 @@ The package doesn't schedule the suite. Run it yourself, or from your own timer.
 | `tools/holo/` | Bakes hologram models ([assets/holo/README.md](../assets/holo/README.md)) |
 
 The exporter needs `prometheus_client` in an environment of its own. The package doesn't
-start it.
+start it. Once it runs as the user service `bromigos-vector-exporter`, `bromigos update`
+restarts it after the package upgrades (`packaging/bromigos-vector/restart.toml`, installed
+as `/usr/share/bromigos/restart.d/bromigos-vector.toml`; `tools/test-package-restartd.py`
+checks it).
 
 ## Writing docs and code here
 
