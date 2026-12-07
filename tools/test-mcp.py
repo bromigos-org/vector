@@ -30,6 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
 TMP = tempfile.mkdtemp(prefix="vector-mcp-test-")
+# A pip --user install (CI's) lives under the real HOME: keep the stdio subprocesses finding it.
+os.environ.setdefault("PYTHONUSERBASE", __import__("site").getuserbase())
 os.environ.update(HOME=TMP, BROMIGOS_PRIVATE_CONFIG=os.path.join(TMP, "none.json"))
 os.environ.pop("VECTOR_MCP_READONLY", None)
 try:                                   # CI: no bromigos-core, so no private overlay module; an empty one,
@@ -172,8 +174,9 @@ ok(st == 421, "a Host outside the allowed list gets 421 (DNS-rebinding protectio
 userver.should_exit = True
 
 # ------------------------------------------------------------------ stdio, both eras on one pipe
+ERR = os.path.join(TMP, "stdio.err")
 p = subprocess.Popen([sys.executable, "-m", "holo.vector.mcp_server"], cwd=REPO, stdin=subprocess.PIPE,
-                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                     stdout=subprocess.PIPE, stderr=open(ERR, "a"), text=True)
 
 
 def rpc(body):
@@ -182,6 +185,8 @@ def rpc(body):
     while True:
         line = p.stdout.readline()
         if not line:
+            with open(ERR) as f:              # the server died: say why
+                print(f.read()[-2000:])
             return {}
         msg = json.loads(line)
         if msg.get("id") == body.get("id"):
@@ -196,7 +201,7 @@ ok(stdio_tools and not set(ACT) & stdio_tools, "stdio stays read-only: no act to
 p.stdin.close()
 p.wait(timeout=10)
 p = subprocess.Popen([sys.executable, "-m", "holo.vector.mcp_server"], cwd=REPO, stdin=subprocess.PIPE,
-                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                     stdout=subprocess.PIPE, stderr=open(ERR, "a"), text=True)
 d = rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
     "protocolVersion": OLD, "capabilities": {}, "clientInfo": {"name": "old", "version": "0"}}})
 ok(d.get("result", {}).get("protocolVersion") == OLD, "stdio 2025-11-25: initialize", d)
