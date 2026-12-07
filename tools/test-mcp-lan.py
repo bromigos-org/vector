@@ -32,6 +32,27 @@ with open(PRIVATE, "w") as f:
 os.environ.update(HOME=TMP, BROMIGOS_PRIVATE_CONFIG=PRIVATE)
 for k in ("VECTOR_MCP_PROXIES", "VECTOR_MCP_PUBLIC_HOST", "VECTOR_MCP_CLIENTS"):
     os.environ.pop(k, None)
+try:                                   # CI: no bromigos-core, so no private overlay module. A small one
+    import bromigos_private  # noqa: F401   that reads BROMIGOS_PRIVATE_CONFIG the way the real one does
+except ImportError:
+    with open(os.path.join(TMP, "bromigos_private.py"), "w") as f:
+        f.write("import json, os\n"
+                "def data():\n"
+                "    try:\n"
+                "        with open(os.environ['BROMIGOS_PRIVATE_CONFIG']) as f:\n"
+                "            return json.load(f)\n"
+                "    except (KeyError, OSError, ValueError):\n"
+                "        return {}\n"
+                "def present(): return bool(data())\n"
+                "def get(key, default=None):\n"
+                "    v = data()\n"
+                "    for part in key.split('.'):\n"
+                "        if not isinstance(v, dict) or part not in v:\n"
+                "            return default\n"
+                "        v = v[part]\n"
+                "    return v\n"
+                "def lan_domain(default=''): return get('lan.domain', default)\n")
+    sys.path.insert(0, TMP)
 
 ts = types.ModuleType("mcp.server.transport_security")
 ts.TransportSecuritySettings = object
