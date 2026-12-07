@@ -9,6 +9,21 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
+## [0.1.8] - 2026-12-06
+<!-- release: 0.1.8 -->
+
+Since v0.1.7. Released with bromigOS 0.1.8 (its notes: bromigOS's manual, What's new).
+
+### Added
+
+- Memory consolidate writes a new version of VECTOR's memory; memory use N undoes it (#38) ([8f765b7](https://github.com/bromigos-org/vector/commit/8f765b79a05d64e4cc84d1e3fd14c6d53ffb902a))
+
+### Other
+
+- Offline tests: VECTOR's memory versions on every pull request (BROMI-620, BROMI-431) (#41) ([5323ddc](https://github.com/bromigos-org/vector/commit/5323ddcb97bdd22c380c390be0e744b97f3c1508))
+- Record the evidence missing from the memory correction attempt (#44) ([8e496c7](https://github.com/bromigos-org/vector/commit/8e496c723889842f90c0e839298a7c52fd8a11db))
+- CI: re-run, once, a job whose lab runner was stopped (BROMI-1244) (#46) ([caea2d8](https://github.com/bromigos-org/vector/commit/caea2d8b5c752c6296a84d6fb2a07b0d4afba7dc))
+
 ## [0.1.7] - 2026-12-01
 <!-- release: 0.1.7-rc2 -->
 
