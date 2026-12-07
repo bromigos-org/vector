@@ -144,6 +144,17 @@ tools.
   client network is then checked on the client the front door forwarded (the right-most
   `X-Forwarded-For` entry that isn't a proxy). `tools/test-mcp-lan.py` checks the gate.
 
+Both speak MCP 2026-07-28 and the older protocol from the same pipe or endpoint, through the
+official SDK (`mcp` 2.x): a 2026-07-28 client calls `server/discover` and sends self-contained
+requests with no session, and an older client still starts with `initialize`. The HTTP servers
+are stateless (no `Mcp-Session-Id`), so a restart strands no client.
+
+Every tool carries MCP's hints. Read tools are read-only, and only `web_search`, `web_fetch` and
+`github` are marked open-world. Each act tool has one reviewed row in `ACT_HINTS`
+(`mcp_server.py`): read-only, destructive (deletes, overwrites, stops or reverts something),
+idempotent and open-world (the internet, GitHub, nolgia). An act tool without a row isn't
+published. `tools/test-mcp.py` checks both protocol eras and the hints.
+
 The module's docstring lists its settings. The package doesn't start either server. When
 the LAN server runs as the user service `bromigos-vector-mcp`, `bromigos update` restarts it
 after the package upgrades, so the new code serves at once

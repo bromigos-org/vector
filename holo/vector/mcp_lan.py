@@ -193,8 +193,12 @@ def main():
     clients = client_networks(host)
     front = proxies()
     server = mcp_server.build()
-    app = server.streamable_http_app(host=host, transport_security=TransportSecuritySettings(
-        enable_dns_rebinding_protection=True, allowed_hosts=allowed, allowed_origins=[]))
+    # Stateless: no Mcp-Session-Id. 2026-07-28 clients send self-contained requests anyway, and an
+    # older client's initialize still works; a restart here (or of the front door) strands no session.
+    app = server.streamable_http_app(
+        host=host, stateless_http=True,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True, allowed_hosts=allowed, allowed_origins=[]))
     import uvicorn
     log(event="start", host=host, port=PORT, clients=[str(n) for n in clients], name=public,
         proxies=[str(n) for n in front])
