@@ -41,6 +41,9 @@ jobs:
       - name: The privacy guard
         run: python3 tools/test-privacy-guard.py
 
+      - name: VECTOR's LAN tool server's gate (direct, and behind the lab's TLS front door)
+        run: python3 tools/test-mcp-lan.py
+
       - name: A user's own systems (plugins) and their real money
         run: python3 tools/test-plugin-systems.py
 
