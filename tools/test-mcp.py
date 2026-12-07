@@ -32,6 +32,17 @@ sys.path.insert(0, REPO)
 TMP = tempfile.mkdtemp(prefix="vector-mcp-test-")
 os.environ.update(HOME=TMP, BROMIGOS_PRIVATE_CONFIG=os.path.join(TMP, "none.json"))
 os.environ.pop("VECTOR_MCP_READONLY", None)
+try:                                   # CI: no bromigos-core, so no private overlay module; an empty one,
+    import bromigos_private  # noqa: F401   as on a fresh clone (holo/private.py), the same as test-memory-versions.py's
+except ImportError:
+    with open(os.path.join(TMP, "bromigos_private.py"), "w") as f:
+        f.write("def data(): return {}\ndef present(): return False\ndef get(key, default=None): return default\n"
+                "def url(name, path='', default=''): return default\ndef vault(name, default=''): return default\n"
+                "def vault_root(default=''): return default\ndef lan_domain(default=''): return default\n"
+                "def path(name, default=''): return default\nPATH = ''\n")
+    sys.path.insert(0, TMP)
+    # the stdio servers below are subprocesses: they need the stub too
+    os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [TMP, os.environ.get("PYTHONPATH", "")]))
 NEW, OLD = "2026-07-28", "2025-11-25"
 
 BAD = [0]
