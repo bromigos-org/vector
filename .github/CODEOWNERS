@@ -20,11 +20,13 @@
 /holo/vector/skills.py @blackflame007
 /holo/vector/events.py @blackflame007
 /holo/vector/memory.py @blackflame007
+/holo/vector/memory_versions.py @blackflame007
 /holo/vector/browser.py @blackflame007
 /holo/vector/plugins.py @blackflame007
 /holo/vector/llm.py @blackflame007
 /holo/vector/create.py @blackflame007
 /holo/vector/money.py @blackflame007
+/tools/test-memory-versions.py @blackflame007
 /tools/test-shell.py @blackflame007
 /tools/test-sandbox.py @blackflame007
 /tools/test-act.py @blackflame007
