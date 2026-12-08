@@ -316,7 +316,8 @@ a file planted next to one, and your own edits to his settings.
 
 - **His safety code.** The terminal's limits and their tests, the tool allowlists, the
   homelab actions, the Vault, nolgia, browser, real-money and creation limits, the
-  brain's wiring, the guard, the build loop, the launcher (`bin/bromigos-holo`), the
+  brain's wiring, the memory store, its version switching and the version tests, the
+  guard, the build loop, the launcher (`bin/bromigos-holo`), the
   daemon (`holo/app.py`), `holo/paths.py`, `holo/targets.py`, the lab tools, the credit
   budget (`nolgia.json`) and the 3D generator. `HOLO_FILES` in `guard.py` is the full
   list.
