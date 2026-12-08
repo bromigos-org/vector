@@ -84,6 +84,12 @@ jobs:
       - name: Memory versions (consolidate, switch back, crash recovery, concurrent writes)
         run: python3 tools/test-memory-versions.py
 
+      # The SDK isn't in the job's packages above; the test pins the same range as the brain's venv
+      - name: MCP (2026-07-28 and the older handshake, over HTTP and stdio; every act tool's hints)
+        run: |
+          python3 -m pip install --quiet --user 'mcp>=2.3,<3' 'uvicorn>=0.54'
+          python3 tools/test-mcp.py
+
       - name: The launcher
         run: |
           python3 tools/test-launcher-verbs.py

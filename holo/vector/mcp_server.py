@@ -9,6 +9,10 @@ open_gallery, set_voice) are not. Every call still goes through tools.call(), so
 allowlist, the argument checks and the audit log are the same as on the desktop.
 
     ~/.local/share/bromigos/venv-brain/bin/python -m holo.vector.mcp_server
+
+Protocol: the official SDK (mcp 2.3, requirements/brain.txt) serves MCP 2026-07-28 (stateless:
+`server/discover`, every request carries its version in `_meta`) and the older `initialize`
+handshake (2025-11-25 and before) from the same stdio pipe or HTTP endpoint; the client picks.
 """
 import functools
 import inspect
@@ -18,6 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from mcp.server.caching import CacheHint  # noqa: E402
 from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 
@@ -47,10 +52,82 @@ ACT = ["k8s_restart", "k8s_scale", "k8s_delete_pod", "k8s_run_job", "argocd_sync
        "nolgia_read", "nolgia_generate", "nolgia_review", "look", "read_screen_text", "active_window",
        "conversation_history", "my_setup", "load_skill", "hologram_deck", "snapshot_create", "snapshot_list",
        "snapshot_undo", "briefing_now", "quiet", "media_get", "media_language", "tv_channel_add_item", "tv_channel_remove_item"]
-DESTRUCTIVE = {"k8s_delete_pod", "window", "vault_put", "vault_copy", "github_repo_create", "run_detached"}
-READ_ALSO = {"vault_list", "app_search", "windows", "changes_check", "nolgia_catalog", "nolgia_credits", "nolgia_read",
-             "nolgia_review", "look", "read_screen_text", "active_window", "conversation_history", "my_setup",
-             "load_skill", "argocd_wait", "ci_watch", "snapshot_list", "briefing_now"}
+# What each act tool does to the world, as MCP tool annotations: hints a client may show or act
+# on (Hermes asks a person before any tool not marked read-only; other hosts confirm destructive
+# ones). Reviewed tool by tool against its code on 2026-12-07 (BROMI-1667):
+#   readOnly     changes nothing (a read, a wait, a look at the screen)
+#   destructive  may delete, overwrite, stop or revert something; False: it only adds
+#   idempotent   the same call again changes nothing more
+#   openWorld    reaches past this workstation and the lab: the internet, GitHub, nolgia
+# A tool in ACT without a row here isn't published (build() refuses it), so a new act tool
+# can't go out with guessed hints.
+#                          readOnly destructive idempotent openWorld
+ACT_HINTS = {
+    "k8s_restart":            (False, True,  False, False),  # replaces the running pods
+    "k8s_scale":              (False, True,  True,  False),  # scaling down stops pods
+    "k8s_delete_pod":         (False, True,  False, False),  # a StatefulSet's pod comes back under the same name
+    "k8s_run_job":            (False, False, False, False),  # a new Job each call
+    "argocd_sync":            (False, True,  True,  False),  # applies git over the live state
+    "argocd_refresh":         (False, False, True,  False),  # Argo re-reads git; nothing applied
+    "argocd_wait":            (True,  False, True,  False),
+    "ci_watch":               (True,  False, True,  True),   # GitHub Actions
+    "kb_write":               (False, False, False, False),  # adds a note; never replaces one
+    "vault_list":             (True,  False, True,  False),  # key names only
+    "vault_put":              (False, True,  False, False),  # replaces the key's value (generated anew each call)
+    "vault_copy":             (False, True,  True,  False),  # replaces dst's value
+    "app_search":             (True,  False, True,  False),
+    "launch_app":             (False, False, False, False),
+    "run_detached":           (False, True,  False, True),   # any command the terminal allows
+    "open_path":              (False, False, False, True),   # a URL opens in the browser
+    "windows":                (True,  False, True,  False),
+    "window":                 (False, True,  False, False),  # close
+    "changes_check":          (True,  False, True,  False),
+    "github_repo_create":     (False, False, False, True),   # refuses a name that exists; creates and pushes
+    "nolgia_catalog":         (True,  False, True,  True),
+    "nolgia_credits":         (True,  False, True,  True),
+    "nolgia_read":            (True,  False, True,  True),
+    "nolgia_generate":        (False, False, False, True),   # spends credits
+    "nolgia_review":          (True,  False, True,  True),   # the image goes to the vision model
+    "look":                   (True,  False, True,  False),
+    "read_screen_text":       (True,  False, True,  False),
+    "active_window":          (True,  False, True,  False),
+    "conversation_history":   (True,  False, True,  False),
+    "my_setup":               (True,  False, True,  False),
+    "load_skill":             (True,  False, True,  False),
+    "hologram_deck":          (False, False, False, False),  # the live layer's display only
+    "snapshot_create":        (False, False, False, False),
+    "snapshot_list":          (True,  False, True,  False),
+    "snapshot_undo":          (False, True,  False, False),  # reverts files
+    "briefing_now":           (True,  False, True,  True),   # reads GitHub's CI too
+    "quiet":                  (False, False, True,  False),
+    "media_get":              (False, False, False, True),   # downloads from the internet
+    "media_language":         (False, True,  True,  False),  # set replaces the languages
+    "tv_channel_add_item":    (False, False, False, False),
+    "tv_channel_remove_item": (False, True,  True,  False),
+}
+# The read tools that reach past the workstation and the lab (their results are the open web's).
+OPEN_WORLD_READS = {"web_search", "web_fetch", "github"}
+# Tool lists don't change while the server runs (plugins load at start), so a client may reuse
+# them for five minutes; private: they depend on the server's mode (LAN or local).
+CACHE = {"tools/list": CacheHint(ttl_ms=300_000), "server/discover": CacheHint(ttl_ms=300_000)}
+
+
+def hints(name):
+    """The ToolAnnotations a published tool carries."""
+    if name in ACT_HINTS:
+        ro, de, idem, ow = ACT_HINTS[name]
+        return ToolAnnotations(readOnlyHint=ro, destructiveHint=de, idempotentHint=idem, openWorldHint=ow)
+    return ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
+                           openWorldHint=name in OPEN_WORLD_READS)
+
+
+def version():
+    try:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                               "VERSION")) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def _wrap(name):
@@ -91,7 +168,7 @@ def build(desktop=None):
         desktop = ("holo.vector.mcp_lan" in sys.modules or __import__("__main__").__spec__ is not None
                    and getattr(__import__("__main__").__spec__, "name", "") == "holo.vector.mcp_lan") \
             and os.environ.get("VECTOR_MCP_READONLY") != "1" and "--readonly" not in sys.argv
-    server = MCPServer("vector", instructions="VECTOR's tools on the operator's workstation: read views of the "
+    server = MCPServer("vector", title="VECTOR", version=version(), cache_hints=CACHE, instructions="VECTOR's tools on the operator's workstation: read views of the "
                                               "machine, the homelab, the user's own systems and the docs, and (on the LAN server) "
                                               "his desktop actions, each with its limits enforced inside the tool. "
                                               "Nothing here trades, arms, or returns a secret value.")
@@ -101,19 +178,19 @@ def build(desktop=None):
         if name not in tools.FUNCS or name in DESKTOP_ONLY:   # the homelab's read tools come with bromigos-homelab
             continue
         fn, desc = _wrap(name)
-        server.add_tool(fn, name=name, description=desc,
-                        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
+        server.add_tool(fn, name=name, description=desc, annotations=hints(name))
     if "claude_read" in tools.FUNCS:
         server.add_tool(claude_latest, name="claude_read", description=claude_latest.__doc__,
-                        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
+                        annotations=hints("claude_read"))
     if desktop:
+        missing = [n for n in ACT if n not in ACT_HINTS]
+        if missing:
+            raise RuntimeError(f"vector-mcp: act tools without reviewed hints (ACT_HINTS): {missing}")
         for name in ACT:
             if name not in tools.FUNCS:
                 continue
             fn, desc = _wrap(name)
-            server.add_tool(fn, name=name, description=desc,
-                            annotations=ToolAnnotations(readOnlyHint=name in READ_ALSO, destructiveHint=name in DESTRUCTIVE,
-                                                        openWorldHint=name.startswith(("nolgia", "github", "ci_"))))
+            server.add_tool(fn, name=name, description=desc, annotations=hints(name))
     return server
 
 
@@ -122,6 +199,6 @@ if __name__ == "__main__":
     if "--http" in sys.argv:
         import anyio
         port = int(sys.argv[sys.argv.index("--http") + 1])
-        anyio.run(lambda: srv.run_streamable_http_async(host="127.0.0.1", port=port))
+        anyio.run(lambda: srv.run_streamable_http_async(host="127.0.0.1", port=port, stateless_http=True))
     else:
         srv.run()
