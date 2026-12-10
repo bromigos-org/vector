@@ -1,11 +1,30 @@
 # Build bromigos-vector (packaging/bromigos-vector), sign it, add it to the signed
 # pacman repo database bromigOS publishes and upload it to the repo's bucket
 # (bromigOS packaging/README.md: the same script, the same key, one publisher at a
-# time across both repositories). Only pushes to main and manual runs publish;
-# pull requests never run this.
+# time across both repositories). Only pushes to main, tags and manual runs publish.
+# A pull request that touches the package's inputs builds it and runs its check() the same
+# way (the `build` job), with nothing signed or published, so a package that would fail to
+# build stops the pull request rather than main's next publish (GS-235, vector#40).
 name: packages
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "holo/**"
+      - "assets/**"
+      - "evals/**"
+      - "tools/**"
+      - "lib/**"
+      - "skills/**"
+      - "voices/**"
+      - "requirements/**"
+      - "bin/**"
+      - "*.json"
+      - "VERSION"
+      - "packaging/**"
+      - "LICENSE-*"
+      - ".github/workflows/packages.yml"
   push:
     branches: [main]
     tags: ["v*"]   # stable (vX.Y.Z) and rc (vX.Y.Z-rcN) publishes; paths don't apply to tags
@@ -55,17 +74,58 @@ on:
 # One publisher at a time per channel: each run reads, extends and rewrites the channel's db
 # ... per channel: a tag's stable/rc publish must not be queued behind (or cancelled by: a
 # group holds one pending run) the pushes to main; each channel has its own database and
-# lease in the bucket, so they can run side by side.
+# lease in the bucket, so they can run side by side. A pull request publishes nothing: it has
+# its own group, and a newer push to it cancels the older build.
 concurrency:
-  group: packages-${{ inputs.prefix && format('{0}-', inputs.prefix) || '' }}${{ inputs.channel || (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-rc') && 'rc' || 'stable')) || 'edge' }}
-  cancel-in-progress: false
+  group: packages-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}{1}', inputs.prefix && format('{0}-', inputs.prefix) || '', inputs.channel || (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-rc') && 'rc' || 'stable')) || 'edge') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  # A pull request: makepkg builds the package and runs its check() as publish.sh does (as
+  # `builder`, makedepends and checkdepends from pacman, --nodeps), in the same container.
+  # No secret reaches it, and nothing is signed or uploaded.
+  build:
+    name: Build and check bromigos-vector (nothing signed or published)
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ vars.CI_RUNNER_PACKAGES || 'ubuntu-latest' }}
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      # git first, so actions/checkout makes a real clone (pkgver() reads history).
+      - name: git
+        run: pacman -Syu --noconfirm --needed git >/dev/null
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Prepare the container
+        run: packaging/ci/prepare-container.sh "$GITHUB_WORKSPACE"
+
+      - name: makepkg (build, check(), package; nothing published)
+        run: |
+          sudo -u builder bash -c '
+            set -euo pipefail
+            PKGDEST=$(mktemp -d)
+            export PKGDEST
+            for d in packaging/*/; do
+              [[ -f $d/PKGBUILD ]] || continue
+              echo "::group::$(basename "$d")"
+              cd "$d"
+              mapfile -t need < <(makepkg --printsrcinfo | awk -F" = " "/^\t(makedepends|checkdepends) = / { print \$2 }" | sort -u)
+              [[ ${#need[@]} -eq 0 ]] || sudo pacman -S --noconfirm --needed "${need[@]}" >/dev/null
+              makepkg --nodeps --noconfirm --force
+              ls -l "$PKGDEST"
+              cd - >/dev/null
+              echo "::endgroup::"
+            done'
+
   publish:
     name: Build, sign and publish
+    if: github.event_name != 'pull_request'
     # The repo variable CI_RUNNER_PACKAGES names a self-hosted amd64 runner
     # that can reach the private bucket. The job's container runs in that runner's
     # Docker daemon, so it needs one sized for builds. Without the variable (or with
