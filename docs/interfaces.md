@@ -139,10 +139,16 @@ tools.
 - It logs every request without the token or the body.
 - It can sit behind your lab's TLS front door: a reverse proxy that ends TLS with your lab's
   certificate and forwards `vector-mcp.<your LAN domain>` to this port. That name is on its
-  DNS-rebinding list. Once the private overlay's `vector_mcp.proxies` lists the front door's
-  addresses, only the front door may connect, so the token never crosses the LAN in clear. The
-  client network is then checked on the client the front door forwarded (the right-most
-  `X-Forwarded-For` entry that isn't a proxy). `tools/test-mcp-lan.py` checks the gate.
+  DNS-rebinding list. It learns the front door's addresses by itself: it asks
+  `https://vector-mcp.<your LAN domain>/mcp/.front-door/<one-time code>` and reads, on the
+  request that comes back, the address it arrived from and the `X-Forwarded-For` hops after its
+  own. From then on only the front door may connect, so the token never crosses the LAN in
+  clear; it asks again every 10 minutes. Until a front door answers (or where there is none) it
+  serves directly, as before. `vector_mcp.proxies` in the private overlay (or
+  `VECTOR_MCP_PROXIES`) sets the addresses instead; `VECTOR_MCP_FRONT_DOOR=off` turns learning
+  off. The client network is checked on the client the front door forwarded (the right-most
+  `X-Forwarded-For` entry that isn't a proxy). `tools/test-mcp-lan.py` checks the gate. A
+  package update restarts the service (`packaging/bromigos-vector/restart.toml`).
 
 Both speak MCP 2026-07-28 and the older protocol from the same pipe or endpoint, through the
 official SDK (`mcp` 2.x): a 2026-07-28 client calls `server/discover` and sends self-contained

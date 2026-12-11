@@ -136,5 +136,65 @@ ok(mcp_lan.proxies() == [], "no proxies unless set: the direct path stays as it 
 os.environ["VECTOR_MCP_PROXIES"] = "198.51.100.10/32, 198.51.100.1"
 ok([str(n) for n in mcp_lan.proxies()] == ["198.51.100.10/32", "198.51.100.1/32"], "VECTOR_MCP_PROXIES")
 
+# Learned from the lab's own routing (BROMI-1668): the server asks itself through the front door.
+HOST = "192.0.2.20"
+nets = mcp_lan.front_door_nets("198.51.100.10", "192.0.2.20, 198.51.100.1", HOST)
+ok([str(n) for n in nets or []] == ["198.51.100.10/32", "198.51.100.1/32"],
+   "learned: the peer and the hops after this host's address", nets)
+ok(mcp_lan.front_door_nets("198.51.100.10", "203.0.113.9, 198.51.100.1", HOST) is None,
+   "learned: a chain without this host's address teaches nothing")
+ok(mcp_lan.front_door_nets(HOST, "192.0.2.20", HOST) is None, "learned: no hop in between teaches nothing")
+ok([str(n) for n in mcp_lan.front_door_nets("198.51.100.10", "203.0.113.9, 192.0.2.20", HOST)] == ["198.51.100.10/32"],
+   "learned: hops left of this host's address are the client's own and are left out")
+
+
+def probe(gate, path, peer, xff):
+    scope = {"type": "http", "client": (peer, 40000), "path": path, "method": "GET",
+             "headers": [(b"x-forwarded-for", xff.encode())]}
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(msg):
+        sent.append(msg)
+    asyncio.run(gate(scope, receive, send))
+    return next(m["status"] for m in sent if m["type"] == "http.response.start")
+
+
+asked = []
+
+
+def through_front_door(url):
+    """The lab's routing in a test: the ask arrives at the gate from the front door."""
+    asked.append(url)
+    return probe(learner_gate, url.split("vector-mcp.lab.example", 1)[1], "198.51.100.10", "192.0.2.20, 198.51.100.1")
+
+
+door = mcp_lan.FrontDoor("vector-mcp.lab.example", HOST, fetch=through_front_door)
+learner_gate = mcp_lan.Gate(_app, TOKEN, NET, (), door)
+ok(status(learner_gate, "192.0.2.7") == 200, "learning, nothing learned yet: direct serves as before")
+ok(probe(learner_gate, mcp_lan.PROBE + "guess", "192.0.2.7", "192.0.2.7") == 404, "a guessed probe path: 404, nothing learned")
+ok(door.nets == [], "a guessed probe path teaches nothing")
+ok(door.ask() is True and [str(n) for n in door.nets] == ["198.51.100.10/32", "198.51.100.1/32"],
+   "an ask through the front door teaches its addresses", door.nets)
+ok(asked and asked[0].startswith("https://vector-mcp.lab.example/mcp/.front-door/"), "the ask goes over https to the name", asked)
+ok(probe(learner_gate, asked[0].split("vector-mcp.lab.example", 1)[1], "198.51.100.10", "192.0.2.20, 198.51.100.1") == 404,
+   "the nonce is good for one ask only")
+ok(status(learner_gate, "192.0.2.7") == 403, "learned: a direct client gets 403, bearer or not")
+ok(status(learner_gate, "198.51.100.10", xff="192.0.2.7, 198.51.100.1") == 200, "learned: through the front door passes")
+ok(status(learner_gate, "198.51.100.10", xff="192.0.2.7, 198.51.100.1", token=None) == 401, "learned: still needs the bearer")
+
+
+def unreachable(url):
+    raise OSError("no route")
+
+
+door.fetch = unreachable
+ok(door.ask() is False and len(door.nets) == 2, "a failed ask keeps what was learned")
+lonely = mcp_lan.FrontDoor("vector-mcp.lab.example", HOST, fetch=unreachable)
+ok(lonely.ask() is False and lonely.nets == [] and status(mcp_lan.Gate(_app, TOKEN, NET, (), lonely), "192.0.2.7") == 200,
+   "no front door answering: the direct path serves as before")
+
 print("FAILED" if BAD[0] else "all passed")
 sys.exit(1 if BAD[0] else 0)
