@@ -26,11 +26,18 @@ per-tool allowlist on top (homelab repo, helm/agents).
             routes the name here) passes that Host through, so it is on the DNS-rebinding
             list beside this host's own names.
   proxies   the front door's addresses: vector_mcp.proxies (CIDRs; VECTOR_MCP_PROXIES
-            overrides, comma-separated). Unset, any client in `clients` may connect directly
-            over plain HTTP, as before. Set, only the front door may connect (a direct
+            overrides, comma-separated). Set, only the front door may connect (a direct
             client gets 403, so the bearer never crosses the LAN in clear), and the client
             network is checked on the right-most X-Forwarded-For address that isn't one of
             the proxies, which is the client the front door saw.
+  learned   with no proxies set and a front-door name known, the server learns them from
+            the lab's own routing (BROMI-1668): it asks https://<name>/mcp/.front-door/<nonce>
+            itself, a one-time path only it knows; the request comes back through the front
+            door, and the peer it arrives from plus the X-Forwarded-For hops after this
+            host's own address are the front door. From then on the direct path is closed.
+            Asked again every 10 minutes (a failed ask keeps what was learned). Until the
+            first answer, and where no front door answers at all, it serves as before.
+            VECTOR_MCP_FRONT_DOOR=off turns learning off.
 Every request is logged (time, client, status; never the token or the body) to
 ~/.local/state/bromigos/vector-mcp.log; tool calls are in the usual vector-audit.log.
 """
@@ -38,9 +45,13 @@ import hmac
 import ipaddress
 import json
 import os
+import secrets
 import socket
+import ssl
 import sys
+import threading
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -52,6 +63,9 @@ from holo.vector import mcp_server  # noqa: E402
 TOKEN_FILE = os.path.expanduser("~/.local/share/bromigos/vector-mcp-token")
 LOG = os.path.expanduser("~/.local/state/bromigos/vector-mcp.log")
 PORT = int(os.environ.get("VECTOR_MCP_PORT", "8765"))
+PROBE = "/mcp/.front-door/"       # the one-time path the server asks itself through the front door
+LEARN_EVERY = 600                 # seconds between asks once learned
+LEARN_RETRY = 15                  # seconds between asks until the first answer
 
 
 def host_names(host):
@@ -121,6 +135,71 @@ def forwarded_client(headers, nets):
     return None
 
 
+def front_door_nets(peer, xff, host):
+    """The front door's addresses from the server's own request as it arrived: the peer and every
+    X-Forwarded-For hop after this host's own address (the client the front door saw). None when
+    the chain doesn't hold this host, or the peer is this host (no front door in between)."""
+    chain = [a.strip() for a in (xff or "").split(",") if a.strip()]
+    if host not in chain or peer == host:
+        return None
+    hops = chain[len(chain) - 1 - chain[::-1].index(host) + 1:]
+    nets = []
+    for addr in (peer, *hops):
+        try:
+            net = ipaddress.ip_network(addr)
+        except ValueError:
+            return None
+        if addr != host and net not in nets:
+            nets.append(net)
+    return nets or None
+
+
+def _fetch(url):
+    with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=10,
+                                context=ssl.create_default_context()) as r:
+        return r.status
+
+
+class FrontDoor:
+    """The front door's addresses, learned by asking the server itself through it (module doc,
+    `learned`). `nets` is empty until the first answer."""
+
+    def __init__(self, name, host, fetch=_fetch):
+        self.name, self.host, self.fetch = name, host, fetch
+        self.nets = []
+        self._nonce = None
+        self._seen = None
+
+    def record(self, nonce, peer, xff):
+        """The server's half: True (and kept) only for the ask in flight."""
+        if not self._nonce or not hmac.compare_digest(nonce.encode(), self._nonce.encode()):
+            return False
+        self._seen = (peer, xff)
+        return True
+
+    def ask(self):
+        """One ask; True when it taught the addresses."""
+        self._nonce, self._seen = secrets.token_urlsafe(24), None
+        try:
+            self.fetch(f"https://{self.name}{PROBE}{self._nonce}")
+        except Exception:
+            pass
+        finally:
+            self._nonce = None
+        nets = front_door_nets(*self._seen, self.host) if self._seen else None
+        if not nets:
+            return False
+        if nets != self.nets:
+            log(event="front_door", proxies=[str(n) for n in nets])
+        self.nets = nets
+        return True
+
+    def keep_learning(self, sleep=time.sleep):
+        sleep(2)                       # the server is listening by then
+        while True:
+            sleep(LEARN_EVERY if self.ask() else LEARN_RETRY)
+
+
 def lan_address():
     """The source address of the route to the LAN gateway: the LAN interface, not 0.0.0.0."""
     if os.environ.get("VECTOR_MCP_HOST"):
@@ -147,19 +226,27 @@ class Gate:
     and the client it forwards must be in the network), then a constant-time bearer check.
     Lifespan passes through."""
 
-    def __init__(self, app, token, clients, proxies=()):
+    def __init__(self, app, token, clients, proxies=(), door=None):
         self.app = app
         self.token = token.encode()
         self.clients = clients
         self.proxies = list(proxies)
+        self.door = door
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         peer = (scope.get("client") or ("?", 0))[0]
         headers = dict(scope.get("headers") or [])
-        if self.proxies:
-            client = forwarded_client(headers, self.proxies) if _within(peer, self.proxies) else None
+        path = scope.get("path") or ""
+        if self.door is not None and path.startswith(PROBE):
+            mine = self.door.record(path[len(PROBE):], peer, headers.get(b"x-forwarded-for", b"").decode("latin-1"))
+            await send({"type": "http.response.start", "status": 204 if mine else 404, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        proxies = self.proxies or (self.door.nets if self.door is not None else [])
+        if proxies:
+            client = forwarded_client(headers, proxies) if _within(peer, proxies) else None
             ok_net = client is not None and _within(client, self.clients)
         else:
             client = peer
@@ -192,6 +279,10 @@ def main():
     allowed = allowed_hosts(host, host_names(host), public)
     clients = client_networks(host)
     front = proxies()
+    door = None
+    if not front and public and os.environ.get("VECTOR_MCP_FRONT_DOOR", "").lower() != "off":
+        door = FrontDoor(public, host)
+        threading.Thread(target=door.keep_learning, name="front-door", daemon=True).start()
     server = mcp_server.build()
     # Stateless: no Mcp-Session-Id. 2026-07-28 clients send self-contained requests anyway, and an
     # older client's initialize still works; a restart here (or of the front door) strands no session.
@@ -201,8 +292,8 @@ def main():
             enable_dns_rebinding_protection=True, allowed_hosts=allowed, allowed_origins=[]))
     import uvicorn
     log(event="start", host=host, port=PORT, clients=[str(n) for n in clients], name=public,
-        proxies=[str(n) for n in front])
-    uvicorn.run(Gate(app, token, clients, front), host=host, port=PORT, log_level="warning", proxy_headers=False)
+        proxies=[str(n) for n in front], learning=door is not None)
+    uvicorn.run(Gate(app, token, clients, front, door), host=host, port=PORT, log_level="warning", proxy_headers=False)
 
 
 if __name__ == "__main__":
