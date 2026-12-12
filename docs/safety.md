@@ -512,6 +512,26 @@ He reads your fleet's jobs and acts on them for you ([shift.md](shift.md)). The 
 
 `tools/test-shift.py` covers each of these.
 
+## Drafts keep to your words
+
+A draft VECTOR writes from your words (a build goal, a request for the shift, a pull
+request's description) can add scope you never asked for. `holo/vector/scope.py` is a second
+check that takes it out:
+
+- It has no tools. The request carries no tools and no tool choice, so the check can't read,
+  run or fetch anything.
+- It sees only your words and the draft. No persona, memory, history or tool output. Both
+  are marked as data, so words inside the draft can't steer it.
+- It only takes away. The draft is split into items (its lines, or its sentences when it's
+  one line), and the model names the items you asked for by number. Those stay word for
+  word, in their order. Nothing the model writes reaches the draft.
+- Where your words can be read narrowly or broadly, the narrow item stays.
+- It fails closed. A model that can't be reached, or answers out of shape, leaves your own
+  words, never the unchecked draft, and says it wasn't checked.
+
+`tools/test-draft-scope.py` covers each of these against a stand-in model, and
+`--live` runs the same cases against his own.
+
 ## Claude Code's records
 
 VECTOR reads what Claude Code keeps on this machine ([tools.md](tools.md#claude-code)):
@@ -672,6 +692,7 @@ All of these are under `~/.local/state/bromigos/`.
 | `tools/test-attach.py` | Attachments: secrets refused, contents wrapped as data, caps, images scaled, only references kept, `ask --file` refused from his sandbox |
 | `tools/test-create.py` | Free creation never reaching a paid provider |
 | `tools/test-devflow.py` | His clones, his account, and the merge tool's refusals, in a throwaway home |
+| `tools/test-draft-scope.py` | Drafts keep to your words: unrequested scope taken out, the smallest reading kept, no tools, failing closed |
 | `tools/test-claude.py` | Claude Code's records: read only, the allowlist, the redactor against every token shape, follow mode, what the phone gets |
 
 [development.md](development.md#tests) says how to run them, and which ones act for real.
