@@ -521,16 +521,27 @@ check that takes it out:
 - It has no tools. The request carries no tools and no tool choice, so the check can't read,
   run or fetch anything.
 - It sees only your words and the draft. No persona, memory, history or tool output. Both
-  are marked as data, so words inside the draft can't steer it.
-- It only takes away. The draft is split into items (its lines, or its sentences when it's
-  one line), and the model names the items you asked for by number. Those stay word for
-  word, in their order. Nothing the model writes reaches the draft.
+  are quoted and labelled as data in the request. That label is part of the prompt, not a
+  wall: text inside a draft can still sway which items the model keeps.
+- It only takes away. The draft is split into items (every sentence of every line), and the
+  model names the items you asked for by number. For a sentence that adds an action you
+  didn't ask for, it can name just the part you did ask for. That part has to be the item's
+  own text, starting at its start or after a comma, "and" or "then", so it can't start
+  mid-clause (it can't turn "don't delete the logs" into "delete the logs"). What stays is the draft's own words, in their order. Nothing the
+  model writes reaches the draft.
 - Where your words can be read narrowly or broadly, the narrow item stays.
-- It fails closed. A model that can't be reached, or answers out of shape, leaves your own
-  words, never the unchecked draft, and says it wasn't checked.
+- It's sent whole or not at all. Words or a draft too long to send whole aren't cut short to
+  fit: the check doesn't run, and you get your own words.
+- It fails closed. A model that can't be reached, or a reply that isn't exactly the JSON the
+  check specifies, leaves your own words, never the unchecked draft, and says it wasn't
+  checked.
 
-`tools/test-draft-scope.py` covers each of these against a stand-in model, and
-`--live` runs the same cases against his own.
+Which items you asked for is still the model's judgement, and a model can get it wrong and
+keep an item you didn't ask for. What the code guarantees is that the check only cuts: what
+stays is always text from the draft.
+
+`tools/test-draft-scope.py` covers the code against a stand-in model. `--live` asks his own
+model five of the judgement cases.
 
 ## Claude Code's records
 
