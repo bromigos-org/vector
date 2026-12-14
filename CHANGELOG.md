@@ -9,6 +9,23 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
+## [0.1.9] - 2026-12-14
+<!-- release: 0.1.9 -->
+
+Since v0.1.8. Released with bromigOS 0.1.9 (its notes: bromigOS's manual, What's new).
+
+### Added
+
+- Bromigos update restarts VECTOR's user services after an upgrade (BROMI-1717) (#50) ([d0a6f0c](https://github.com/bromigos-org/vector/commit/d0a6f0c5136019aece9ec6051961f251425cce01))
+
+### Other
+
+- VECTOR's LAN tool server behind the lab's TLS front door (BROMI-1668) (#49) ([0bc56ff](https://github.com/bromigos-org/vector/commit/0bc56ff1d7bc01f0fc5ef397be868289b53d25c6))
+- VECTOR's MCP servers: 2026-07-28 beside the older protocol, reviewed hints on every act tool (BROMI-1667) (#48) ([f7b6473](https://github.com/bromigos-org/vector/commit/f7b647345f664a21cea55c07b4bc562bd0a0ee67))
+- Protect VECTOR's memory-version code and test (#51) ([d575000](https://github.com/bromigos-org/vector/commit/d575000b0234d107c42682cfcd5e808026c1354f))
+- packages: build and check bromigos-vector on pull requests, publish nothing (GS-235, #40) (#54) ([8b6a0eb](https://github.com/bromigos-org/vector/commit/8b6a0ebf557205f7b27c25c39b61ecc5edc301bc))
+- VECTOR's LAN tool server learns the lab's front door by itself (BROMI-1668) (#55) ([1e427b2](https://github.com/bromigos-org/vector/commit/1e427b27b5b667d328cfce3474540f384aaca187))
+
 ## [0.1.8] - 2026-12-06
 <!-- release: 0.1.8 -->
 
