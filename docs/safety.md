@@ -525,9 +525,12 @@ check that takes it out:
   wall: text inside a draft can still sway which items the model keeps.
 - It only takes away. The draft is split into items (every sentence of every line), and the
   model names the items you asked for by number. For a sentence that adds an action you
-  didn't ask for, it can name just the part you did ask for. That part has to be the item's
-  own text, starting at its start or after a comma, "and" or "then", so it can't start
-  mid-clause (it can't turn "don't delete the logs" into "delete the logs"). What stays is the draft's own words, in their order. Nothing the
+  didn't ask for, it can name just the part you did ask for. That part has to be whole
+  clauses of the item's own text, split only where one action is added to another
+  (", and", "; ", ", also", ", plus"). A cut can't start or end mid-clause, so "don't delete
+  the logs" can't become "delete the logs". If the clauses it would drop hold a condition or
+  a negation ("only after", "unless", "never" and the like), the cut is refused and you get
+  your own words, since what it drops may qualify what it keeps. What stays is the draft's own words, in their order. Nothing the
   model writes reaches the draft.
 - Where your words can be read narrowly or broadly, the narrow item stays.
 - It's sent whole or not at all. Words or a draft too long to send whole aren't cut short to
