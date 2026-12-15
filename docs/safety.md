@@ -512,6 +512,27 @@ He reads your fleet's jobs and acts on them for you ([shift.md](shift.md)). The 
 
 `tools/test-shift.py` covers each of these.
 
+## Drafts keep to your words
+
+A draft VECTOR writes from your words (a build goal, a request for the shift, a pull
+request's description) can add scope you never asked for, or shorten your request so it loses
+a condition or a step done first. `holo/vector/scope.py` is a second check against that:
+
+- It has no tools and calls nothing: no model, no network, no files. It sees only your words
+  and the draft.
+- It treats each nonempty draft line as one item and strips its list marker and surrounding
+  whitespace. It approves an item only when it matches your complete request after trimming
+  the request's surrounding whitespace. Case, punctuation and internal whitespace must match.
+- It keeps that one item and drops every other: extra features, "while we're at it"
+  additions, a broader reading, a second copy.
+- It never cuts. An item that is only part of your request isn't approved, so "verify the
+  backup, then remove it" can't become "remove it", and "don't delete the logs" can't become
+  "delete the logs".
+- When no item is exactly your request, nothing is approved, and you keep your own words,
+  never the unchecked draft.
+
+`tools/test-draft-scope.py` covers it offline.
+
 ## Claude Code's records
 
 VECTOR reads what Claude Code keeps on this machine ([tools.md](tools.md#claude-code)):
@@ -672,6 +693,7 @@ All of these are under `~/.local/state/bromigos/`.
 | `tools/test-attach.py` | Attachments: secrets refused, contents wrapped as data, caps, images scaled, only references kept, `ask --file` refused from his sandbox |
 | `tools/test-create.py` | Free creation never reaching a paid provider |
 | `tools/test-devflow.py` | His clones, his account, and the merge tool's refusals, in a throwaway home |
+| `tools/test-draft-scope.py` | Drafts keep to your words: only the item that is exactly your request approved, extra items dropped, nothing approved when a step is left out |
 | `tools/test-claude.py` | Claude Code's records: read only, the allowlist, the redactor against every token shape, follow mode, what the phone gets |
 
 [development.md](development.md#tests) says how to run them, and which ones act for real.
