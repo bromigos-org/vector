@@ -15,14 +15,16 @@ JSON, or an input too long to send whole, leaves Sir's own words, never the unch
 
 The stand-in is an OpenAI-compatible chat endpoint and refuses what one refuses. Its rules
 mirror OpenAI's API reference, "Create chat completion" (POST /v1/chat/completions,
-https://platform.openai.com/docs/api-reference/chat/create, API v1). When it was read: not
-in this run. The sandbox's network was refused on 2026-12-14, so the rules below are the
-page's as the writer knew it, not re-read; the receipt lists this as not verified. Refused:
-another path 404, another verb 405, no bearer key 401; 400 for a body that isn't JSON, an
-unrecognized request argument, `model` that isn't a non-empty string, `messages` that isn't
-a non-empty list, a message without a valid role or string content, a `tool` message without
+https://platform.openai.com/docs/api-reference/chat/create, API v1). Date read: never, by
+any run of this ticket. The sandbox's network refused the page on 2026-12-14 and again on
+2026-12-15, so the rules below are the writer's knowledge of that page, not a reading of it;
+the receipt lists this as not verified. Refused: another path 404, another verb 405, no
+bearer key 401; 400 for a body that isn't JSON, an unrecognized request argument, `model`
+that isn't a non-empty string, `messages` that isn't a non-empty list, a message without a
+valid role, content that isn't a string or an array of text parts, a `tool` message without
 its `tool_call_id`, `temperature` outside 0..2 or not a number, `max_tokens` not a positive
-integer, `tools` that isn't a non-empty array.
+integer, `tools` that isn't a non-empty array of tool definitions ({"type": "function",
+"function": {"name": 1 to 64 of a-z, A-Z, 0-9, _ and -}}).
 `chat_template_kwargs` (an object) is vLLM's extra parameter for its OpenAI-compatible server
 (https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html, "Extra parameters"),
 which the lab's endpoint already takes from history.py and buildtask.py. The stand-in's
@@ -34,6 +36,7 @@ request-shape cases. Exit 1 on any failure.
 import http.server
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -106,6 +109,11 @@ VERDICTS = {
     "Open my videos.": '{"keep": [{"item": 1, "part": null}], "reading": "open the videos"}',
     "Open my games.": '{"keep": [1], "reading": "open\\u2028the games"}',
     "Open my books.": '{"keep": [1], "reading": "open\\rthe books"}',
+    "Remove the old backup.": '{"keep": [{"item": 1, "part": "Remove the old backup"}], '
+                              '"reading": "remove the old backup"}',
+    "Open my games, then.": '{"keep": [1], "reading": "\\nopen the games"}',
+    "Open my maps.": '{"keep": [1], "reading": "open the maps\\u2028"}',
+    "Open my letters.": '{"keep": [1], "reading": "open the letters\\r\\n"}',
     "Show the CPU load.": '{"keep": [{"item": 1, "part": "Show the CPU load and the GPU fan"}], '
                           '"reading": "the CPU load shown"}',
 }
@@ -116,6 +124,17 @@ KEY = "test-placeholder"
 FIELDS = {"model", "messages", "temperature", "max_tokens", "max_completion_tokens", "top_p", "stop", "stream",
           "response_format", "tools", "tool_choice", "parallel_tool_calls", "seed", "n", "user",
           "chat_template_kwargs"}
+
+
+TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def content_ok(content):
+    """A message's content: a string, or a non-empty array of text parts."""
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and bool(content) and all(
+        isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str) for p in content)
 
 
 class Model(http.server.BaseHTTPRequestHandler):
@@ -164,10 +183,16 @@ class Model(http.server.BaseHTTPRequestHandler):
             return self._error(400, "chat_template_kwargs: an object")
         if "tools" in body and (not isinstance(body["tools"], list) or not body["tools"]):
             return self._error(400, "tools: a non-empty array is required")
+        for tool in body.get("tools", []):
+            fn = tool.get("function") if isinstance(tool, dict) else None
+            if not isinstance(tool, dict) or tool.get("type") != "function" or not isinstance(fn, dict) \
+                    or not isinstance(fn.get("name"), str) or not TOOL_NAME.fullmatch(fn["name"]):
+                return self._error(400, "tools: each entry is a tool definition, "
+                                        '{"type": "function", "function": {"name": ...}}')
         for m in body["messages"]:
             if not isinstance(m, dict) or m.get("role") not in ("system", "user", "assistant", "tool", "developer") \
-                    or not isinstance(m.get("content"), str):
-                return self._error(400, "each message needs a valid role and string content")
+                    or not content_ok(m.get("content")):
+                return self._error(400, "each message needs a valid role and its content")
             if m["role"] == "tool" and (not isinstance(m.get("tool_call_id"), str) or not m["tool_call_id"]):
                 return self._error(400, "a tool message needs its tool_call_id")
         SEEN.append(body)
@@ -253,6 +278,16 @@ def main():
     ok(post(port, body={**good, "tools": []}) == 400, "the stand-in refuses an empty tools list")
     ok(post(port, body={**good, "tools": True}) == 400, "the stand-in refuses tools that aren't an array")
     ok(post(port, body={**good, "tools": {"type": "function"}}) == 400, "the stand-in refuses a tools object")
+    tool = {"type": "function", "function": {"name": "read_file", "parameters": {"type": "object"}}}
+    ok(post(port, body={**good, "tools": [tool]}) == 200, "the stand-in answers a request with a tool definition")
+    for bad in ([42], [{"type": "function"}], [{"type": "function", "function": {"name": "read file"}}],
+                [{"type": "function", "function": {}}], [tool, "x"]):
+        ok(post(port, body={**good, "tools": bad}) == 400, "the stand-in refuses a tools entry that isn't a tool definition",
+           json.dumps(bad))
+    ok(post(port, body={"model": "m", "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]})
+       == 200, "the stand-in answers content given as text parts")
+    ok(post(port, body={"model": "m", "messages": [{"role": "user", "content": [42]}]}) == 400,
+       "the stand-in refuses content parts that aren't parts")
     ok(post(port, body={"model": "m", "messages": [{"role": "tool", "content": "x"}]}) == 400,
        "the stand-in refuses a tool message without its tool_call_id")
     ok(post(port, body={**good, "persona": "x"}) == 400, "the stand-in refuses an unknown field")
@@ -263,7 +298,6 @@ def main():
     SEEN.clear()
 
     # 0. the checker's prompt is a specification of the output, not orders addressed to a model
-    import re
     ok(not re.search(r"\b(you|your|ignore)\b", scope.SPEC, re.I) and scope.SPEC.startswith("Draft scope check."),
        "the checker's prompt is a specification, not instructions to a model", scope.SPEC[:200])
 
@@ -313,8 +347,9 @@ def main():
     r = scope.trim("Show the CPU load.", "Show the CPU load.")
     ok(not r["checked"] and r["draft"] == "Show the CPU load.",
        "a part that isn't the item's own text leaves Sir's own words", json.dumps(r))
-    ok(scope.part_of("Restyle the panel, and add the gauge.", "add the gauge.") == "add the gauge."
-       and scope.part_of("Add the gauge; add the fan graph.", "Add the gauge") == "Add the gauge"
+    ok(scope.part_of("Add the gauge; add the fan graph.", "Add the gauge") == "Add the gauge"
+       and scope.part_of("Add the gauge, and also show the fan graph.", "Add the gauge") == "Add the gauge"
+       and scope.part_of("Add the gauge; also restyle the panel.", "Add the gauge") == "Add the gauge"
        and scope.part_of("Add the gauge and the fan graph.", "Add the gauge") is None
        and scope.part_of("Add the gauges.", "Add the gauge") is None,
        "a part is whole clauses, split only where one action is added to another")
@@ -324,6 +359,19 @@ def main():
     r = scope.trim("Delete the old logs.", "Delete the old logs, and only after the new ones are archived.")
     ok(not r["checked"] and r["draft"] == "Delete the old logs.",
        "a cut whose dropped clause holds a condition leaves Sir's own words", json.dumps(r))
+    r = scope.trim("Remove the old backup.", "Remove the old backup; verification is required first.")
+    ok(not r["checked"] and r["draft"] == "Remove the old backup.",
+       "a cut that drops a prerequisite without a keyword leaves Sir's own words", json.dumps(r))
+    ok(scope.part_of("Remove the backup; verification is required first.", "Remove the backup") is None
+       and scope.part_of("Remove the backup, and the restore must be tested.", "Remove the backup") is None
+       and scope.part_of("Delete the logs; keep the archive.", "Delete the logs") is None
+       and scope.part_of("Wipe the disk, and verify the backup.", "Wipe the disk") is None
+       and scope.part_of("Wipe the disk, and back up the photos.", "Wipe the disk") is None
+       and scope.part_of("Wipe the disk; the photos stay.", "Wipe the disk") is None,
+       "a cut that would drop a statement or a safeguard is refused")
+    ok(scope.part_of("Restyle the panel, and add the gauge.", "add the gauge.") is None
+       and scope.part_of("Back up the photos, and add the gauge.", "add the gauge") is None,
+       "a cut never drops a clause that comes before what stays")
     ok(scope.part_of("Restyle the panel, then add the gauge.", "add the gauge.") is None
        and scope.part_of("Verify the backup, then remove it.", "remove it") is None
        and scope.part_of("Don't restyle the panel, and add the gauge.", "add the gauge") is None
@@ -344,7 +392,10 @@ def main():
             ("Open my drafts.", "Open my drafts.\nAlso send them.", "a key given twice"),
             ("Open my videos.", "Open my videos.\nAlso upload them.", "a part that is null"),
             ("Open my games.", "Open my games.\nAlso update them.", "a reading split by a line separator"),
-            ("Open my books.", "Open my books.\nAlso sort them.", "a reading split by a carriage return")]:
+            ("Open my books.", "Open my books.\nAlso sort them.", "a reading split by a carriage return"),
+            ("Open my games, then.", "Open my games.\nAlso update them.", "a reading starting with a line break"),
+            ("Open my maps.", "Open my maps.\nAlso sort them.", "a reading ending in a line separator"),
+            ("Open my letters.", "Open my letters.\nAlso sort them.", "a reading ending in a line break")]:
         r = scope.trim(words, draft)
         ok(not r["checked"] and r["draft"] == words and "Also" not in r["draft"] and "mute" not in r["draft"],
            f"{what} falls back to Sir's own words", json.dumps(r))
@@ -376,7 +427,13 @@ def main():
     r = scope.trim("Do it.", item + "x", ask=record)
     ok(not sent and not r["checked"] and r["draft"] == "Do it.",
        "a draft over the size limit falls back without asking the model", json.dumps(r)[:200])
-    r = scope.trim("Do it.", "\n".join(f"Step {i}." for i in range(scope.MAX_ITEMS + 1)), ask=record)
+    steps = [f"Step {i}." for i in range(scope.MAX_ITEMS)]
+    r = scope.trim("Do it.", "\n".join(steps), ask=record)
+    listed = "\n".join(f"{i}. {t}" for i, t in enumerate(steps, 1))
+    ok(r["checked"] and len(sent) == 1 and sent[0].endswith("DRAFT ITEMS (data):\n<<<\n" + listed + "\n>>>"),
+       "a draft of exactly MAX_ITEMS items is sent whole", repr(sent[-1:])[-200:])
+    sent.clear()
+    r = scope.trim("Do it.", "\n".join(steps + [f"Step {scope.MAX_ITEMS}."]), ask=record)
     ok(not sent and not r["checked"] and r["draft"] == "Do it.",
        "a draft of too many items falls back without asking the model", json.dumps(r)[:200])
 

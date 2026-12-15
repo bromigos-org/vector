@@ -525,13 +525,16 @@ check that takes it out:
   wall: text inside a draft can still sway which items the model keeps.
 - It only takes away. The draft is split into items (every sentence of every line), and the
   model names the items you asked for by number. For a sentence that adds an action you
-  didn't ask for, it can name just the part you did ask for. That part has to be whole
-  clauses of the item's own text, split only where one action is added to another
-  (", and", "; ", ", also", ", plus"). A cut can't start or end mid-clause, so "don't delete
-  the logs" can't become "delete the logs". If the clauses it would drop hold a condition or
-  a negation ("only after", "unless", "never" and the like), the cut is refused and you get
-  your own words, since what it drops may qualify what it keeps. What stays is the draft's own words, in their order. Nothing the
-  model writes reaches the draft.
+  didn't ask for, it can name just the part you did ask for. That part has to be the
+  sentence's first clause or clauses, word for word, split only where one action is added to
+  another (", and", "; ", ", also", ", plus"). Each clause it drops has to start with an
+  action that adds to the work (add, make, show, restyle and the like) and hold no condition,
+  negation, order or requirement ("only after", "first", "must", "never" and the like). So
+  "don't delete the logs" can't become "delete the logs", "verify the backup, then remove
+  it" can't lose its first step, and "remove the backup; verification is required first"
+  can't become "remove the backup". Any other cut is refused and you get your own words,
+  since what it drops may qualify what it keeps. What stays is the draft's own words, in
+  their order. Nothing the model writes reaches the draft.
 - Where your words can be read narrowly or broadly, the narrow item stays.
 - It's sent whole or not at all. Words or a draft too long to send whole aren't cut short to
   fit: the check doesn't run, and you get your own words.
