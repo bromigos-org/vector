@@ -93,4 +93,5 @@ jobs:
       - name: The launcher
         run: |
           python3 tools/test-launcher-verbs.py
+          python3 tools/test-launcher-unit.py
           python3 tools/test-launcher-entries.py

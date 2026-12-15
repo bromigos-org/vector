@@ -4,6 +4,10 @@
 # the user services that run this package's code from /usr/lib/bromigos/vector with a venv's
 # Python, so a new package never replaces their program and nothing else would restart them.
 # Each is `try-restart`ed only when it's running and older than the package.
+#
+# Not his daemon's own service, bromigos-vector.service: bromigOS's `vector` piece restarts
+# him already (his processes stopped, then `bromigos-holo restart`, which starts that service
+# again), so listing it here would restart him twice in one update.
 package = "bromigos-vector"
 
 # His tools on the LAN for Hermes (holo/vector/mcp_lan.py). Stateless: a call in flight is

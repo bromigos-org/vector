@@ -8,6 +8,8 @@
     the old one has gone (a start while it still answered would find it and start nothing);
   - a daemon the launcher starts doesn't keep the launcher's output open, so a caller that
     reads it gets its end when the launcher exits, not when the daemon does;
+  - `start` (login's) says started, then already running, and sends the daemon no command (no
+    window); `status` never starts him;
   - the usage header names only verbs the launcher handles, and names every one of them but
     the scripts' own (vector-hide, gallery-hide, gallery-do, snap); every verb the launcher
     passes to the daemon is one holo/app.py handles.
@@ -29,7 +31,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOLO = os.path.join(ROOT, "bin", "bromigos-holo")
-INTERNAL = {"vector-hide", "gallery-hide", "gallery-do", "snap"}     # for scripts and tests
+INTERNAL = {"vector-hide", "gallery-hide", "gallery-do", "snap",    # for scripts and tests
+            "run", "ready"}                    # his user service's ExecStart and ExecCondition (test-launcher-unit.py)
 fails = []
 
 # the brain environment's python: python3 for the launcher's socket client; for
@@ -219,6 +222,30 @@ def test_start():
         check(r.returncode == 0 and len(st) == 1, f"`vector` with no daemon starts one (rc {r.returncode}, {len(st)} started)")
         check(dt < 8, f"the started daemon doesn't hold the launcher's output open ({dt:.1f} s; it lives 20 s)")
         stop_stub(tmp)
+
+    # `start` (login's): started, then already running; it sends the daemon nothing but status
+    with sandbox() as tmp:
+        r, dt = holo(tmp, "start")
+        st = starts(tmp)
+        check(r.returncode == 0 and r.stdout.strip() == "started" and len(st) == 1,
+              f"`start` with no daemon starts one and says started (rc {r.returncode}, {r.stdout.strip()!r}, {len(st)} started)")
+        check(dt < 8, f"`start` doesn't wait on the daemon's output ({dt:.1f} s)")
+        r, _ = holo(tmp, "start")
+        check(r.returncode == 0 and r.stdout.strip() == "already running" and len(starts(tmp)) == 1,
+              f"`start` again: already running, nothing started ({r.stdout.strip()!r})")
+        stop_stub(tmp)
+    with sandbox() as tmp:
+        fake = FakeHolo(os.path.join(tmp, "bromigos-holo.sock"))
+        r, _ = holo(tmp, "start")
+        check(r.stdout.strip() == "already running" and fake.got == [] and not starts(tmp),
+              f"`start` with a daemon running sends it no command, so no window opens (sent {fake.got})")
+        r, _ = holo(tmp, "status")
+        check(r.stdout.strip() == "{}" and fake.got == [], "`status` asks the daemon its state and nothing else")
+        fake.quit_at = time.time()
+    with sandbox() as tmp:
+        r, _ = holo(tmp, "status")
+        check(r.returncode == 0 and r.stdout.strip() == "not running" and not starts(tmp),
+              f"`status` with no daemon says not running and never starts him ({r.stdout.strip()!r})")
 
 
 def test_usage():

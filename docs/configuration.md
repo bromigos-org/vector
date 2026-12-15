@@ -4,6 +4,23 @@ This page covers VECTOR's settings files. They set where his brain runs, his voi
 eyes, his memory and which tools are on. Restart him after a change (`bromigos-holo restart`),
 except where a section says it takes effect by itself.
 
+## Starting at login
+
+On bromigOS, VECTOR starts at login, so he can [speak up](safety.md#speaking-up) about lab
+alerts, your return and arrivals before you first use him. His daemon runs as the user
+service `bromigos-vector.service` and comes back by itself after a crash
+([interfaces.md](interfaces.md#his-service)).
+
+To keep him from starting at login, set this in `~/.config/hypr/hyprland.lua`, before the
+line that runs bromigOS's defaults:
+
+```lua
+bromigos = { vector_autostart = false }
+```
+
+He then starts the first time you use him. `bromigos vector stop` stops him until you
+next start or use him.
+
 ## Where settings live
 
 Each settings file is looked up by name. The first one that exists wins

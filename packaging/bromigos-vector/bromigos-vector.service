@@ -1,0 +1,32 @@
+[Unit]
+Description=bromigOS VECTOR: his daemon (bromigos-holo), on duty from login, back by itself after a crash
+Documentation=https://github.com/bromigos-org/vector/blob/main/docs/interfaces.md
+# Started by `bromigos-holo start` (bromigOS's hyprland.lua runs it at login) and by any use of
+# him (the launcher's other verbs), never enabled. Stopped with the Hyprland session (Hyprland
+# stops graphical-session.target when it exits), by `bromigos-holo stop` and by an update's
+# restart. The emergency switch never stops this daemon (docs/safety.md): it stops his
+# sandbox's commands, which run in vector-sandbox.slice, not here.
+PartOf=graphical-session.target
+After=graphical-session.target
+# A daemon that can't stay up gives up after 5 starts in 5 minutes (no crash loop):
+# `bromigos vector start`, or any use of him, gives it a fresh try (reset-failed).
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+# only while a Hyprland session runs (bromigos session; exit 1 without one): after the
+# session ends a restart is skipped, not looped. At login it waits for the session to be found.
+ExecCondition=/usr/lib/bromigos/vector/bin/bromigos-holo ready
+# the daemon in the foreground with the live session's display and instance, whatever this
+# manager was told before; its log is ~/.local/state/bromigos/holo.log (bromigos-holo log)
+ExecStart=/usr/bin/bromigos session exec /usr/lib/bromigos/vector/bin/bromigos-holo run
+# Back after a crash (an exit with an error, or a kill by SIGKILL, SIGSEGV, SIGABRT). A stop
+# asked for exits cleanly (the socket's stop, SIGTERM) and stays stopped.
+Restart=on-failure
+RestartSec=3
+# Only the daemon is the service's to stop. His voice server keeps its models loaded across
+# his restarts and exits by itself when idle, as before this service; the players he started
+# stop with him (holo/app.py main).
+KillMode=process
+TimeoutStopSec=20

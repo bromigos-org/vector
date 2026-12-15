@@ -1776,6 +1776,14 @@ class App:
         self.summarized_at = len(self.brain.history)
         threading.Thread(target=self.memory.summarize, args=(turns,), daemon=True, name="memory-summary").start()
 
+    def on_duty(self):
+        """At the daemon's start (main): ensure_vector, never shown."""
+        try:
+            self.ensure_vector()
+        except Exception as e:
+            log("VECTOR isn't ready at start (he is when summoned):", type(e).__name__, e)
+        return False
+
     def hide_vector(self):
         """Minimize: the window goes, VECTOR keeps working (turn, tools, voice)."""
         if self.vector and self.vector.visible:
@@ -2160,6 +2168,11 @@ def main():
     signal.signal(signal.SIGTERM, lambda *a: Gtk.main_quit())
     app = App()
     log("ready on", SOCK)
+    # VECTOR on duty from the daemon's start (bromigOS starts it at login): made ready, hidden,
+    # no window shown, so the three things he speaks up for (vector/briefing.py: alerts,
+    # return briefs, arrivals) run from login on, not only after he's first summoned. After the
+    # socket is served, so the launcher's start sees the daemon at once.
+    GLib.idle_add(app.on_duty)
     Gtk.main()
     if app.voice:
         app.voice.stop()                     # no orphaned player keeps talking after the daemon
