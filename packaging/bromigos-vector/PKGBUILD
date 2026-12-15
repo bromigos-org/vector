@@ -51,8 +51,10 @@ check() {
   # the app launcher's entries: desktop-file-validate, their icons, and each Exec sending
   # the verb it should to a stand-in daemon (no display, a throwaway HOME)
   python tools/test-launcher-entries.py
-  # the launcher's own verbs: stop [now], restart [now], its usage against the verbs it handles
+  # the launcher's own verbs: stop [now], restart [now], start, its usage against the verbs it handles
   python tools/test-launcher-verbs.py
+  # his daemon's user service, and the launcher's use of it, against a stand-in systemctl
+  python tools/test-launcher-unit.py
   # the dotfiles' privacy guard: every sops value encrypted, however it nests
   python tools/test-privacy-guard.py
   python tools/test-speech-text.py
@@ -81,6 +83,9 @@ package() {
   ln -s /usr/lib/bromigos/vector/bin/bromigos-holo "$pkgdir/usr/bin/bromigos-holo"
   install -Dm0644 -t "$pkgdir/usr/share/doc/$pkgname/" "$_root/README.md" "$_root"/docs/*.md
   install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" "$_root/LICENSE-MIT" "$_root/LICENSE-APACHE"
+  # his daemon's user service: started at login by bromigOS (bromigos-holo start), back by itself
+  # after a crash; static, never enabled (docs/interfaces.md, "His service")
+  install -Dm0644 "$_root/packaging/bromigos-vector/bromigos-vector.service" "$pkgdir/usr/lib/systemd/user/bromigos-vector.service"
   # the user services `bromigos update` restarts after an upgrade (restart.toml; tools/test-package-restartd.py)
   install -Dm0644 "$_root/packaging/bromigos-vector/restart.toml" "$pkgdir/usr/share/bromigos/restart.d/bromigos-vector.toml"
   # bytecode now: /usr/lib is read-only to the user, so Python could never cache it

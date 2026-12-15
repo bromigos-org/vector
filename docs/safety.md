@@ -584,7 +584,9 @@ Cloud sessions (claude.ai/code) aren't on this disk, so they aren't seen.
 
 ## Speaking up
 
-VECTOR speaks without being asked for three things only:
+VECTOR speaks without being asked for three things only. They run whenever his daemon
+runs, and bromigOS starts it at login, so they don't wait for you to use him first
+([configuration.md](configuration.md#starting-at-login)):
 
 - **Alerts.** Homelab alerts that newly fire, explained in a line or two. He checks every
   60 s.

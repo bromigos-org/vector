@@ -10,6 +10,7 @@ and publishes it to bromigOS's pacman repository, `[bromigos]`
 |---|---|
 | `/usr/lib/bromigos/vector/` | This repository's code (`holo/`, `lib/`, `tools/`, `evals/`), `skills/`, `voices/`, `requirements/`, and the default `voice.json`, `eyes.json` and `nolgia.json` |
 | `/usr/bin/bromigos-holo` | The launcher, a link to `bin/bromigos-holo` |
+| `/usr/lib/systemd/user/bromigos-vector.service` | His daemon's user service, started at login by bromigOS (`bromigos-holo start`), never enabled ([docs/interfaces.md](../docs/interfaces.md#his-service)) |
 | `/usr/share/bromigos/vector/holo/` | His hologram collection, from `assets/holo/` |
 | `/usr/share/applications/`, `/usr/share/icons/hicolor/` | The VECTOR and Hologram Gallery launcher entries and icons |
 | `/usr/share/doc/bromigos-vector/` | The README and the docs |
@@ -17,8 +18,9 @@ and publishes it to bromigOS's pacman repository, `[bromigos]`
 His Python environments aren't in the package. Each user builds them with
 `bromigos-holo setup` ([docs/configuration.md](../docs/configuration.md#python-environments)).
 
-The package's `check()` runs `tools/test-launcher-entries.py` and
-`tools/test-privacy-guard.py`. It also checks that every JSON file parses and every model
+The package's `check()` runs `tools/test-launcher-entries.py`,
+`tools/test-launcher-verbs.py`, `tools/test-launcher-unit.py`,
+`tools/test-privacy-guard.py` and `tools/test-speech-text.py`. It also checks that every JSON file parses and every model
 in the hologram manifest has its baked file.
 
 ## Versions

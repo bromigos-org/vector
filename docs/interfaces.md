@@ -6,11 +6,14 @@ socket, the state file, the event feed and the MCP servers.
 
 ## The launcher
 
-`bromigos-holo` (`bin/bromigos-holo`) starts the daemon on first use and sends it
-commands. `bromigos vector <command>` is the same thing.
+`bromigos-holo` (`bin/bromigos-holo`) starts the daemon and sends it commands.
+`bromigos vector <command>` is the same thing. bromigOS starts the daemon at login, so
+VECTOR can [speak up](safety.md#speaking-up) before you first use him. Any command that
+needs him starts the daemon too, if it isn't running.
 
 | Command | What it does |
 |---|---|
+| `bromigos-holo start` | Starts the daemon if it isn't running. Says `started` or `already running`. Shows no window and sends him nothing; login runs it |
 | `bromigos-holo vector` | Shows or minimizes VECTOR |
 | `bromigos-holo vector-show` | Shows him, never minimizes (the app launcher's entry) |
 | `bromigos-holo ask "…"` | Asks him something without typing in his window |
@@ -27,14 +30,50 @@ commands. `bromigos vector <command>` is the same thing.
 | `bromigos-holo switch [status\|toggle]` | Says on or off. `toggle` switches him off at once, or asks YES before switching him on (Super+Ctrl+Esc, the bar) |
 | `bromigos-holo shell [on\|off\|stop]` | `on` and `off` are the old names of the switch. `stop` stops the running command only |
 | `bromigos-holo guard log [N]` | The guard's audit log, the last N changes (30 by default), in local time |
-| `bromigos-holo status` | Prints the daemon's state as JSON, or "not running" |
-| `bromigos-holo stop [now]` | Stops the daemon after the current turn, waiting 90 s at most. With `now`, stops it at once |
+| `bromigos-holo status` | Prints the daemon's state as JSON, or "not running". Never starts him |
+| `bromigos-holo stop [now]` | Stops the daemon after the current turn, waiting 90 s at most. With `now`, stops it at once. He stays stopped until a start or a command that needs him |
 | `bromigos-holo restart [now]` | Stops the daemon the same way, then starts it |
 | `bromigos-holo log` | Shows the end of the daemon's log, `~/.local/state/bromigos/holo.log` |
 | `bromigos-holo evals [--only CAT] [--task ID] [--list]` | Runs the eval suite ([development.md](development.md#evals)) |
 | `bromigos-holo setup [brain\|voice\|voice-cpu]` | Builds a Python environment ([configuration.md](configuration.md#python-environments)) |
 
 The old `pilot` commands still work. VECTOR was called PILOT before.
+
+### His service
+
+Where a systemd user manager runs, the daemon is the user service `bromigos-vector.service`
+(`packaging/bromigos-vector/`, installed in `/usr/lib/systemd/user`). The launcher starts,
+stops and restarts it. The service isn't enabled: bromigOS's Hyprland defaults run
+`bromigos-holo start` at login, after `bromigos session adopt`. To keep him from starting
+at login, set `bromigos.vector_autostart = false` in your `~/.config/hypr/hyprland.lua`
+(bromigOS's `desktop/hypr/hyprland.lua`). He then starts the first time you use him.
+
+- **He comes back after a crash.** The service has `Restart=on-failure`. After 5 starts
+  in 5 minutes it gives up rather than loop. `bromigos vector start`, or any command
+  that needs him, gives it a fresh try.
+- **A stop you ask for stays a stop.** `bromigos-holo stop`, an update's restart and the
+  end of the session all stop the daemon cleanly, and the service doesn't bring it back.
+  `stop` also stops the service, so a daemon that's about to come back after a crash
+  stays down.
+- **The emergency switch doesn't stop the daemon.** It stops his commands, his turn and
+  his speech, as [safety.md](safety.md#the-emergency-switch) says. Those commands run in
+  `vector-sandbox.slice`, not in the service. While he's off, he keeps running and
+  `status` says so.
+- **It runs only while a Hyprland session runs.** Its `ExecCondition` is
+  `bromigos-holo ready`, the same check as bromigOS's bar. The daemon runs under the live
+  session's display (`bromigos session exec bromigos-holo run`). Its log is still
+  `~/.local/state/bromigos/holo.log`.
+- **Only the daemon belongs to the service** (`KillMode=process`). His voice server keeps
+  its models loaded across his restarts and exits by itself when it's idle, as before.
+
+So "not running" from `bromigos vector status` means one of three things: you stopped
+him, he hasn't been started this session (the login start is off and you haven't used
+him yet), or he failed. When the service knows he crashed, `status` adds a line saying
+he's coming back, or that the service gave up and how to start him again.
+
+Without a user manager, such as in a nested test desktop or a throwaway runtime directory,
+or with `BROMIGOS_NO_UNITS=1`, the launcher starts the daemon detached, as before. A
+launcher run from a checkout does the same, because the service runs the package's code.
 
 ## The control socket
 

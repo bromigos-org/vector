@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # bromigos-holo — the Stark-lab hologram system: VECTOR (the SpacePort's caretaker, on a
-# line to the Wick's console) and the model gallery, on one shared renderer. Starts its
-# daemon on first use. The old `pilot` verbs still work (VECTOR was PILOT).
+# line to the Wick's console) and the model gallery, on one shared renderer. bromigOS starts
+# its daemon at login (`start`), so VECTOR can speak up; any verb below starts it if it isn't
+# running. Where a systemd user manager runs, the daemon is the user service
+# bromigos-vector.service, back by itself after a crash. The old `pilot` verbs still work
+# (VECTOR was PILOT).
 #
+#   bromigos-holo start              start the daemon if it isn't running, and show nothing
+#                                    (login runs it): prints started or already running
 #   bromigos-holo vector             show / minimize VECTOR (typed)
 #   bromigos-holo ask "question"     ask VECTOR without typing in the window
 #   bromigos-holo ask --file PATH [--file PATH …] "question"   ... with files or images attached
@@ -25,8 +30,9 @@
 #   bromigos-holo work clone|update|status [repo|all]   VECTOR's own clones (his PR workflow); limits|codeowners
 #   bromigos-holo memory versions|consolidate|use N   his local memory's versions: consolidate tidies it
 #                                    into a new version; use N switches (use the one before to undo it)
-#   bromigos-holo status | log
-#   bromigos-holo stop [now]         stop the daemon after the current turn (90 s at most), or now
+#   bromigos-holo status | log       status never starts him; "not running" means stopped
+#   bromigos-holo stop [now]         stop the daemon after the current turn (90 s at most), or now;
+#                                    it stays stopped (his service too) until a start or a use
 #   bromigos-holo restart [now]      the same, then start it again
 #   bromigos-holo evals [--only CAT] [--task ID] [--list]   run VECTOR's eval suite now (headless)
 #   bromigos-holo setup [brain|voice|voice-cpu|local-voice]   make his Python environments (~/.local/share/bromigos/venv-*);
@@ -60,31 +66,122 @@ print(s.recv(65536).decode())
 EOF
 }
 
-start() {
-    send status >/dev/null 2>&1 && return 0
+# His user service (packaging/bromigos-vector/bromigos-vector.service): the daemon in the
+# foreground (`run`), started at login and on first use, back by itself after a crash, ended
+# with the session. It runs the package's own tree, so only the package's launcher uses it
+# (a checkout's runs its own code, detached, as before). Only this runtime directory's own
+# user manager, with the unit installed: never another manager over D-Bus, so a nested test
+# desktop or a throwaway runtime directory starts the old way. BROMIGOS_NO_UNITS=1: never.
+UNIT=bromigos-vector.service
+TREE="${BROMIGOS_VECTOR_TREE:-/usr/lib/bromigos/vector}"
+units() {
+    [ -z "${BROMIGOS_NO_UNITS:-}" ] || return 1
+    [ "$HERE" = "$TREE" ] || return 1
+    [ -S "$RUN/systemd/private" ] || return 1
+    command -v systemctl >/dev/null || return 1
+    [ "$(systemctl --user show -p LoadState --value "$UNIT" 2>/dev/null)" = loaded ]
+}
+
+# The service stopped too: a stop asked for stays a stop, even when systemd was about to
+# bring back a daemon that had crashed (Restart=on-failure), or the daemon hangs.
+unit_stop() {
+    units && systemctl --user stop "$UNIT" 2>/dev/null
+    return 0
+}
+
+hypr_sig() {
     if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
         HYPRLAND_INSTANCE_SIGNATURE="$(ls -t "$RUN/hypr" 2>/dev/null | head -1)"
         export HYPRLAND_INSTANCE_SIGNATURE
     fi
+}
+
+rotate_log() {
     [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 2000000 ] && mv -f "$LOG" "$LOG.1"
-    # exec: the subshell becomes the daemon, so nothing keeps the caller's stdout open
-    (cd "$HERE" && exec setsid "$PY" -m holo.app >>"$LOG" 2>&1 < /dev/null &)
-    for _ in $(seq 1 50); do
+    return 0
+}
+
+# Waits up to $1 tenths of a second for the daemon to answer.
+wait_up() {
+    local _
+    for _ in $(seq 1 "$1"); do
         send status >/dev/null 2>&1 && return 0
         sleep 0.1
     done
+    return 1
+}
+
+start() {
+    send status >/dev/null 2>&1 && return 0
+    if units; then
+        # the session's display for the service, as the bar does (Hyprland's own import may
+        # not have run yet at login): what `ready`, its ExecCondition, waits for
+        local v vars=()
+        for v in WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DISPLAY; do
+            [ -n "${!v:-}" ] && vars+=("$v")
+        done
+        [ ${#vars[@]} -gt 0 ] && systemctl --user import-environment "${vars[@]}" 2>/dev/null
+        # a service that gave up (StartLimitBurst) or failed: a start asked for is a fresh try
+        systemctl --user reset-failed "$UNIT" 2>/dev/null
+        if systemctl --user start "$UNIT" 2>/dev/null; then
+            wait_up 150 && return 0
+            echo "bromigos-holo: $UNIT started, but the daemon doesn't answer (see $LOG, and systemctl --user status $UNIT)" >&2
+            return 1
+        fi
+        echo "bromigos-holo: $UNIT didn't start (systemctl --user status $UNIT); starting the daemon directly" >&2
+    fi
+    hypr_sig
+    rotate_log
+    # exec: the subshell becomes the daemon, so nothing keeps the caller's stdout open
+    (cd "$HERE" && exec setsid "$PY" -m holo.app >>"$LOG" 2>&1 < /dev/null &)
+    wait_up 50 && return 0
     echo "bromigos-holo: daemon did not start (see $LOG)" >&2
     return 1
 }
 
+# Why the daemon isn't running, when his service knows: after "not running" in `status`.
+why_not() {
+    units || return 0
+    case "$(systemctl --user show -p ActiveState,SubState --value "$UNIT" 2>/dev/null | paste -sd ' ')" in
+        "activating auto-restart") echo "his service is bringing him back after a crash" ;;
+        failed*) echo "his service gave up after he crashed (bromigos vector log); bromigos vector start tries again" ;;
+        activating*) echo "his service is starting him" ;;
+    esac
+    return 0
+}
+
+# The service's ExecCondition: a running Hyprland session for this runtime directory
+# (`bromigos session`), so a restart after the session has gone is skipped (exit 1), not
+# looped. At login it can come before the session can be found (Hyprland runs its start
+# handlers before it writes its instance's hyprland.lock): while the session the manager was
+# told about is still coming up (its Wayland socket is there), it waits, up to
+# BROMIGOS_SESSION_WAIT seconds (20). The same check as bromigOS's bromigos-bar ready.
+ready() {
+    local sock tries n
+    tries=$(( ${BROMIGOS_SESSION_WAIT:-20} * 4 ))
+    for (( n = 0; ; n++ )); do
+        if bromigos session >/dev/null 2>&1; then
+            (( n )) && echo "the Hyprland session came up after $(( n / 4 )).$(( n % 4 * 25 )) s" >&2
+            return 0
+        fi
+        sock=${WAYLAND_DISPLAY:-}
+        [ -n "$sock" ] || { echo "no Hyprland session (no WAYLAND_DISPLAY)" >&2; return 1; }
+        [[ $sock == /* ]] || sock=$RUN/$sock
+        [ -S "$sock" ] || { echo "no Hyprland session ($sock is gone)" >&2; return 1; }
+        (( n < tries )) || { echo "no Hyprland session after ${BROMIGOS_SESSION_WAIT:-20} s" >&2; return 1; }
+        sleep 0.25
+    done
+}
+
 # Stop the daemon: after a running turn (it waits 90 s at most), or at once with "now".
-# Returns once it has gone, so a start straight after starts a new one.
+# Returns once it has gone, so a start straight after starts a new one. The daemon exits
+# cleanly, so his service doesn't bring it back; the service is stopped too (unit_stop).
 stop_daemon() {
     local r
-    r="$(send stop ${1:+"$1"} 2>/dev/null)" || return 0    # not running
+    r="$(send stop ${1:+"$1"} 2>/dev/null)" || { unit_stop; return 0; }    # not running
     [ "$r" = ok ] || echo "$r"                              # "stopping after the current turn"
     for _ in $(seq 1 400); do
-        send status >/dev/null 2>&1 || return 0
+        send status >/dev/null 2>&1 || { unit_stop; return 0; }
         sleep 0.25
     done
     echo "bromigos-holo: the daemon is still running (see $LOG)" >&2
@@ -246,11 +343,23 @@ EOF
         esac ;;
     vector|gallery|ptt|voice|conversation|chat|history|vector-show|vector-hide|gallery-show|gallery-hide|gallery-do|snap|claude)
         start && send "$@" ;;
-    status) send status || echo "not running" ;;
+    status) send status || { echo "not running"; why_not; } ;;
+    start)
+        # login's (bromigOS's hyprland.lua): never shows a window, never sends him a command
+        if send status >/dev/null 2>&1; then echo "already running"; exit 0; fi
+        start && echo started ;;
+    run)
+        # his service's ExecStart (bromigos session exec … run): the daemon in the foreground.
+        # One already answering (started before the service, or by hand) is left as it is.
+        if send status >/dev/null 2>&1; then echo "bromigos-holo: already running, not as $UNIT; left as it is" >&2; exit 0; fi
+        hypr_sig
+        rotate_log
+        cd "$HERE" && exec "$PY" -m holo.app >>"$LOG" 2>&1 < /dev/null ;;
+    ready) ready ;;           # the service's ExecCondition (above)
     stop|restart)
         case "${2:-}" in "" | now) ;; *) echo "bromigos-holo $1 [now]" >&2; exit 2 ;; esac
         if [ "$1" = stop ]; then
-            if send status >/dev/null 2>&1; then stop_daemon "${2:-}" && echo stopped; else echo "not running"; fi
+            if send status >/dev/null 2>&1; then stop_daemon "${2:-}" && echo stopped; else unit_stop; echo "not running"; fi
         else
             stop_daemon "${2:-}" && start && echo started
         fi ;;
