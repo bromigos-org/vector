@@ -520,9 +520,9 @@ a condition or a step done first. `holo/vector/scope.py` is a second check again
 
 - It has no tools and calls nothing: no model, no network, no files. It sees only your words
   and the draft.
-- It matches exactly. The draft's items are its lines. An item is approved only when it is
-  your complete request, word for word; only runs of spaces and one closing full stop are
-  set aside.
+- It treats each nonempty draft line as one item and strips its list marker and surrounding
+  whitespace. It approves an item only when it matches your complete request after trimming
+  the request's surrounding whitespace. Case, punctuation and internal whitespace must match.
 - It keeps that one item and drops every other: extra features, "while we're at it"
   additions, a broader reading, a second copy.
 - It never cuts. An item that is only part of your request isn't approved, so "verify the

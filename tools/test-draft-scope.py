@@ -57,9 +57,13 @@ def run(scope):
                         "Restyle the whole panel's colours to match the new gauges."],
        "exact match: every extra item is dropped", repr(r))
 
-    # Only whitespace and one closing full stop are set aside; the draft's own text is kept.
-    r = scope.check("  Make the clock   bigger ", "1. Make the clock bigger.\n2. Make the top bar taller.")
-    ok(r["approved"] == "Make the clock bigger.", "whitespace and a closing full stop don't stop a match", repr(r))
+    # List markers and surrounding whitespace frame the item.
+    r = scope.check("  Make the clock bigger. ", "1. Make the clock bigger.\n2. Make the top bar taller.")
+    ok(r["approved"] == "Make the clock bigger.", "list markers and surrounding whitespace allow a match", repr(r))
+    r = scope.check("Remove the backup?", "Remove the backup.")
+    ok(r["approved"] is None, "changed punctuation: no approved draft", repr(r))
+    r = scope.check('Set the label to "A  B".', 'Set the label to "A B".')
+    ok(r["approved"] is None, "changed internal whitespace: no approved draft", repr(r))
 
     # The broader reading is not the request.
     r = scope.check("Make the clock bigger.", "Make the clock's digits bigger and the whole top bar taller.")
@@ -92,9 +96,11 @@ def run(scope):
     ok(r["approved"] is None, "a sentence inside a longer item isn't approved", repr(r))
 
     # A multi-sentence request matches an item holding it whole.
-    r = scope.check("Verify the backup.\nThen remove it.", "- Verify the backup. Then remove it.\n- Tidy the folder.")
+    r = scope.check("Verify the backup. Then remove it.", "- Verify the backup. Then remove it.\n- Tidy the folder.")
     ok(r["approved"] == "Verify the backup. Then remove it." and r["removed"] == ["Tidy the folder."],
        "a whole multi-sentence request matches", repr(r))
+    r = scope.check("Verify the backup.\nThen remove it.", "- Verify the backup. Then remove it.")
+    ok(r["approved"] is None, "flattened multiline request: no approved draft", repr(r))
 
     # A second copy of the match is an extra item too.
     r = scope.check("Mute the speaker.", "- Mute the speaker.\n- Mute the speaker.")

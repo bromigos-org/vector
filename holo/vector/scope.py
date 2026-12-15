@@ -11,9 +11,8 @@ a sentence at a word boundary can't tell whether what it drops qualifies what it
 check doesn't cut. It matches exactly:
 
   * the draft's items are its non-empty lines, each without its bullet ("- ", "* ", "1. ");
-  * an item is approved only when it is Sir's complete request, word for word: the same text
-    once runs of whitespace are made one space and one closing ".", "!" or "?" is set aside.
-    Case, quotes, commas, "first", "then", "only if" all count;
+  * an item is approved only when it matches Sir's complete request after trimming
+    surrounding whitespace. Case, punctuation and internal whitespace all count;
   * that one item is the approved draft, in the draft's own text. Every other item is removed:
     extra items, a second copy of the match, and any item that is only part of the request
     (it may have dropped a prerequisite, a condition or a negation);
@@ -27,7 +26,6 @@ strings it is given. tools/test-draft-scope.py covers it offline.
 import re
 
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d{1,3}[.)])\s+")
-_SPACE = re.compile(r"\s+")
 
 
 def items(draft):
@@ -41,20 +39,11 @@ def items(draft):
     return out
 
 
-def normal(text):
-    """`text` as the match compares it: runs of whitespace made one space, ends trimmed, and one
-    closing ".", "!" or "?" set aside. Nothing else changes."""
-    text = _SPACE.sub(" ", str(text or "")).strip()
-    if text[-1:] in (".", "!", "?"):
-        text = text[:-1].rstrip()
-    return text
-
-
 def check(words, draft):
     """Check `draft` against Sir's complete request `words`; see the module's docstring.
     approved: the one item that is exactly his request, or None. kept: [that item] or [].
     removed: every other item, in the draft's order."""
-    want = normal(words)
+    want = str(words or "").strip()
     found = items(draft)
     out = {"approved": None, "kept": [], "removed": list(found), "note": ""}
     if not want:
@@ -63,7 +52,7 @@ def check(words, draft):
     if not found:
         out["note"] = "an empty draft: nothing approved"
         return out
-    match = next((i for i, t in enumerate(found) if normal(t) == want), None)
+    match = next((i for i, t in enumerate(found) if t == want), None)
     if match is None:
         out["note"] = "no item is exactly Sir's complete request: nothing approved, keep his own words"
         return out
