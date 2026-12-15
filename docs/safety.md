@@ -529,8 +529,8 @@ check that takes it out:
   sentence's first clause or clauses, word for word, split only where one action is added to
   another (", and", "; ", ", also", ", plus"). Each clause it drops has to start with an
   action that adds to the work (add, make, show, restyle and the like) and hold no condition,
-  negation, order or requirement ("only after", "first", "must", "never" and the like). So
-  "don't delete the logs" can't become "delete the logs", "verify the backup, then remove
+  negation, order or requirement ("only after", "first", "must", "never", "make sure" and
+  the like). So "don't delete the logs" can't become "delete the logs", "verify the backup, then remove
   it" can't lose its first step, and "remove the backup; verification is required first"
   can't become "remove the backup". Any other cut is refused and you get your own words,
   since what it drops may qualify what it keeps. What stays is the draft's own words, in

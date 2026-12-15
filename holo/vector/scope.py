@@ -74,7 +74,7 @@ _QUALIFIER = re.compile(r"\b(?:if|unless|only|after|before|until|till|once|when|
                         r"provided|so long|as long|not|never|no|none|nor|but|don't|doesn't|didn't|won't|can't|"
                         r"cannot|shouldn't|mustn't|isn't|aren't|first|then|beforehand|afterwards|prior|"
                         r"required|requires|require|must|need|needs|needed|should|ensure|otherwise|else|"
-                        r"so that|in case)\b|n't\b", re.I)
+                        r"make sure|so that|in case)\b|n't\b", re.I)
 # A clause a cut may drop starts with one of these: an action that adds to the work. Not a
 # safeguard (keep, verify, check, back up, wait, test, ...): dropping one could drop a step
 # that protects what stays. A clause starting with anything else is never dropped.

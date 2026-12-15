@@ -13,18 +13,20 @@ checker's prompt is a specification, not orders to a model; the model's own text
 reaches the draft; a model that can't be reached, a reply that isn't exactly the specified
 JSON, or an input too long to send whole, leaves Sir's own words, never the unchecked draft.
 
-The stand-in is an OpenAI-compatible chat endpoint and refuses what one refuses. Its rules
-mirror OpenAI's API reference, "Create chat completion" (POST /v1/chat/completions,
-https://platform.openai.com/docs/api-reference/chat/create, API v1). Date read: never, by
-any run of this ticket. The sandbox's network refused the page on 2026-12-14 and again on
-2026-12-15, so the rules below are the writer's knowledge of that page, not a reading of it;
-the receipt lists this as not verified. Refused: another path 404, another verb 405, no
+The stand-in covers the request shapes below for POST /v1/chat/completions (API v1).
+The OpenAI-generated function tool schema was read on 2026-12-15 in the official
+openai 3.69.1 wheel (https://pypi.org/project/openai/3.69.1/):
+openai/types/chat/chat_completion_function_tool_param.py and
+openai/types/shared_params/function_definition.py. The proxy refused the reference page
+(https://platform.openai.com/docs/api-reference/chat/create).
+Refused: another path 404, another verb 405, no
 bearer key 401; 400 for a body that isn't JSON, an unrecognized request argument, `model`
 that isn't a non-empty string, `messages` that isn't a non-empty list, a message without a
 valid role, content that isn't a string or an array of text parts, a `tool` message without
 its `tool_call_id`, `temperature` outside 0..2 or not a number, `max_tokens` not a positive
-integer, `tools` that isn't a non-empty array of tool definitions ({"type": "function",
-"function": {"name": 1 to 64 of a-z, A-Z, 0-9, _ and -}}).
+integer, `tools` that isn't a non-empty array of function tool definitions. A function
+definition has a name (1 to 64 of a-z, A-Z, 0-9, _ and -) and may include a string
+description, a parameters object, and a boolean or null strict flag.
 `chat_template_kwargs` (an object) is vLLM's extra parameter for its OpenAI-compatible server
 (https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html, "Extra parameters"),
 which the lab's endpoint already takes from history.py and buildtask.py. The stand-in's
@@ -189,6 +191,9 @@ class Model(http.server.BaseHTTPRequestHandler):
                     or not isinstance(fn.get("name"), str) or not TOOL_NAME.fullmatch(fn["name"]):
                 return self._error(400, "tools: each entry is a tool definition, "
                                         '{"type": "function", "function": {"name": ...}}')
+            if not isinstance(fn.get("description", ""), str) or not isinstance(fn.get("parameters", {}), dict) \
+                    or (fn.get("strict") is not None and type(fn["strict"]) is not bool):
+                return self._error(400, "tools: invalid function description, parameters or strict flag")
         for m in body["messages"]:
             if not isinstance(m, dict) or m.get("role") not in ("system", "user", "assistant", "tool", "developer") \
                     or not content_ok(m.get("content")):
@@ -196,7 +201,9 @@ class Model(http.server.BaseHTTPRequestHandler):
             if m["role"] == "tool" and (not isinstance(m.get("tool_call_id"), str) or not m["tool_call_id"]):
                 return self._error(400, "a tool message needs its tool_call_id")
         SEEN.append(body)
-        user = next(m["content"] for m in body["messages"] if m["role"] == "user")
+        user = next((m["content"] for m in body["messages"] if m["role"] == "user"), "")
+        if isinstance(user, list):
+            user = "".join(part["text"] for part in user)
         words = user.split("<<<\n", 1)[1].split("\n>>>", 1)[0] if "<<<\n" in user else ""
         content = VERDICTS.get(words, '{"keep": [], "reading": ""}')
         self._send(200, {"id": "chatcmpl-test", "object": "chat.completion", "created": 0, "model": body["model"],
@@ -284,6 +291,10 @@ def main():
                 [{"type": "function", "function": {}}], [tool, "x"]):
         ok(post(port, body={**good, "tools": bad}) == 400, "the stand-in refuses a tools entry that isn't a tool definition",
            json.dumps(bad))
+    for field, value in [("description", 42), ("parameters", []), ("strict", "true")]:
+        malformed = {**tool, "function": {**tool["function"], field: value}}
+        ok(post(port, body={**good, "tools": [malformed]}) == 400,
+           f"the stand-in refuses an invalid function {field}")
     ok(post(port, body={"model": "m", "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]})
        == 200, "the stand-in answers content given as text parts")
     ok(post(port, body={"model": "m", "messages": [{"role": "user", "content": [42]}]}) == 400,
@@ -369,6 +380,11 @@ def main():
        and scope.part_of("Wipe the disk, and back up the photos.", "Wipe the disk") is None
        and scope.part_of("Wipe the disk; the photos stay.", "Wipe the disk") is None,
        "a cut that would drop a statement or a safeguard is refused")
+    r = scope.trim("Retire the old backup safely.",
+                   "Remove the backup; make sure the replacement restores.",
+                   ask=lambda _: '{"keep":[{"item":1,"part":"Remove the backup"}],"reading":"retire the old backup"}')
+    ok(not r["checked"] and r["draft"] == "Retire the old backup safely.",
+       "a cut that drops a make sure safeguard falls back to the owner's words", json.dumps(r))
     ok(scope.part_of("Restyle the panel, and add the gauge.", "add the gauge.") is None
        and scope.part_of("Back up the photos, and add the gauge.", "add the gauge") is None,
        "a cut never drops a clause that comes before what stays")
