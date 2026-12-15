@@ -80,7 +80,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-launcher-entries.py` | The app launcher entries (the package build runs it) |
 | `test-launcher-verbs.py` | The launcher's `stop [now]`, `restart [now]` and usage (the package build runs it) |
 | `test-privacy-guard.py` | The privacy guard's sops check (the package build runs it) |
-| `test-draft-scope.py` | Drafts keep to your words: the no-tools check against a stand-in model (`--live` asks his own) |
+| `test-draft-scope.py` | Drafts keep to your words: the exact-match check, offline |
 | `test-claude.py` | Claude Code's records: read only, redacted, follow mode, on made-up transcripts (CI runs it) |
 | `test-attach.py` | Attachments: kinds, secrets refused, caps, images, the message for each brain, the socket's check and `ask --file` (CI runs it) |
 | `test-talk.py` | He speaks with his real voice: the portrait stream's `voice`, its fall back to a cadence, and the projector's speaking contacts, without GL (CI runs it) |

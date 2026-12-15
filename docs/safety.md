@@ -515,39 +515,23 @@ He reads your fleet's jobs and acts on them for you ([shift.md](shift.md)). The 
 ## Drafts keep to your words
 
 A draft VECTOR writes from your words (a build goal, a request for the shift, a pull
-request's description) can add scope you never asked for. `holo/vector/scope.py` is a second
-check that takes it out:
+request's description) can add scope you never asked for, or shorten your request so it loses
+a condition or a step done first. `holo/vector/scope.py` is a second check against that:
 
-- It has no tools. The request carries no tools and no tool choice, so the check can't read,
-  run or fetch anything.
-- It sees only your words and the draft. No persona, memory, history or tool output. Both
-  are quoted and labelled as data in the request. That label is part of the prompt, not a
-  wall: text inside a draft can still sway which items the model keeps.
-- It only takes away. The draft is split into items (every sentence of every line), and the
-  model names the items you asked for by number. For a sentence that adds an action you
-  didn't ask for, it can name just the part you did ask for. That part has to be the
-  sentence's first clause or clauses, word for word, split only where one action is added to
-  another (", and", "; ", ", also", ", plus"). Each clause it drops has to start with an
-  action that adds to the work (add, make, show, restyle and the like) and hold no condition,
-  negation, order or requirement ("only after", "first", "must", "never", "make sure" and
-  the like). So "don't delete the logs" can't become "delete the logs", "verify the backup, then remove
-  it" can't lose its first step, and "remove the backup; verification is required first"
-  can't become "remove the backup". Any other cut is refused and you get your own words,
-  since what it drops may qualify what it keeps. What stays is the draft's own words, in
-  their order. Nothing the model writes reaches the draft.
-- Where your words can be read narrowly or broadly, the narrow item stays.
-- It's sent whole or not at all. Words or a draft too long to send whole aren't cut short to
-  fit: the check doesn't run, and you get your own words.
-- It fails closed. A model that can't be reached, or a reply that isn't exactly the JSON the
-  check specifies, leaves your own words, never the unchecked draft, and says it wasn't
-  checked.
+- It has no tools and calls nothing: no model, no network, no files. It sees only your words
+  and the draft.
+- It matches exactly. The draft's items are its lines. An item is approved only when it is
+  your complete request, word for word; only runs of spaces and one closing full stop are
+  set aside.
+- It keeps that one item and drops every other: extra features, "while we're at it"
+  additions, a broader reading, a second copy.
+- It never cuts. An item that is only part of your request isn't approved, so "verify the
+  backup, then remove it" can't become "remove it", and "don't delete the logs" can't become
+  "delete the logs".
+- When no item is exactly your request, nothing is approved, and you keep your own words,
+  never the unchecked draft.
 
-Which items you asked for is still the model's judgement, and a model can get it wrong and
-keep an item you didn't ask for. What the code guarantees is that the check only cuts: what
-stays is always text from the draft.
-
-`tools/test-draft-scope.py` covers the code against a stand-in model. `--live` asks his own
-model five of the judgement cases.
+`tools/test-draft-scope.py` covers it offline.
 
 ## Claude Code's records
 
@@ -709,7 +693,7 @@ All of these are under `~/.local/state/bromigos/`.
 | `tools/test-attach.py` | Attachments: secrets refused, contents wrapped as data, caps, images scaled, only references kept, `ask --file` refused from his sandbox |
 | `tools/test-create.py` | Free creation never reaching a paid provider |
 | `tools/test-devflow.py` | His clones, his account, and the merge tool's refusals, in a throwaway home |
-| `tools/test-draft-scope.py` | Drafts keep to your words: unrequested scope taken out, the smallest reading kept, no tools, failing closed |
+| `tools/test-draft-scope.py` | Drafts keep to your words: only the item that is exactly your request approved, extra items dropped, nothing approved when a step is left out |
 | `tools/test-claude.py` | Claude Code's records: read only, the allowlist, the redactor against every token shape, follow mode, what the phone gets |
 
 [development.md](development.md#tests) says how to run them, and which ones act for real.
