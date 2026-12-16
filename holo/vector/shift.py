@@ -632,6 +632,22 @@ GH = {"fn": _gh}                # the tests swap this for a stub
 OFF = {"fn": None}              # the tests swap this; else tools.shell_off
 
 
+def _show(intent, rows):
+    """'Show me GS-12': the session, opened where he can see it. Nothing on the shift changes: the
+    desktop and BRODEC follow the `shift.show` event to their nearest screen (BROMI-989), and the
+    answer carries the session's own link for a screen that doesn't."""
+    r, ask = _resolve(intent, rows)
+    if ask:
+        return ask
+    LAST["cited"] = r
+    link = r.get("url") or ""
+    from . import events
+    events.emit("shift.show", ref=r["cite"], short=r["short"], link=link)
+    echo = f"Opening {r['short']} on your screen."
+    return {"intent": "show_me", "cite": r["cite"], "done": True, "open": link or None, "echo": echo,
+            "say": "Say exactly: " + echo}
+
+
 def _stop_job(intent, rows, cfg):
     r, q = _resolve(intent, rows)
     if q:
@@ -832,7 +848,7 @@ def asked(limit=8):
             "say": "Answer from these entries only; quote his words as given."}
 
 
-WHILE_OFF = ("status", "did_you_call", "stop_job", "stop_company", "vector_off", "info", "none", "clarify", "refuse",
+WHILE_OFF = ("status", "did_you_call", "show_me", "stop_job", "stop_company", "vector_off", "info", "none", "clarify", "refuse",
              "answer")
 
 
@@ -896,6 +912,8 @@ def act(text, provenance=intents.OWNER, shift=None, now=None, switched_off=False
         else:
             return {"intent": k, "done": False, "error": str(e),
                     "say": "Say you can't see the shift right now, so nothing was done, and why."}
+    if k == "show_me":
+        return _show(it, s["rows"])
     if k == "stop_job":
         return _stop_job(it, s["rows"], cfg)
     if k == "stop_company":
