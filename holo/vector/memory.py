@@ -184,6 +184,29 @@ def Memory():  # noqa: N802  (called like the class it used to be)
     return LocalMemory()
 
 
+def _corrected(hits, link, note):
+    """hits [(id, content, created)] with each corrected note replaced by its newest correction, once
+    each, in order. link(key) gives the correction's key, note(key) its text (None: gone, as after a
+    forget; that link is ignored). Keys are (id, created), all read from one version."""
+    out, seen = [], set()
+    for nid, content, created in hits:
+        key, path, text = (nid, created), {(nid, created)}, content
+        while True:
+            nxt = link(key)
+            nxt = tuple(nxt) if nxt else None
+            if nxt is None or nxt in path:
+                break
+            t = note(nxt)
+            if t is None:
+                break
+            key, text = nxt, t
+            path.add(key)
+        if key not in seen:
+            seen.add(key)
+            out.append((key[0], text, key[1]))
+    return out
+
+
 class LocalMemory:
     """SQLite on this machine: notes, their embeddings, and a full-text index. With no path, the
     version in force (Versions, above); with one, that file alone (the evals' scratch copy)."""
@@ -266,56 +289,53 @@ class LocalMemory:
                            (e.astype(np.float32).tobytes(), nid, created))
             db.commit()
 
-    def _fts(self, query, k):
+    def _fts(self, query, k, corrected=True):
+        """Full-text hits [(id, content, created)]. corrected: each corrected note given as its newest
+        correction, the links read in the same fence (the same version) as the hits."""
         words = [w for w in "".join(c if c.isalnum() else " " for c in query.lower()).split() if len(w) > 2][:12]
         if not words:
             return []
         q = " OR ".join(f'"{w}"' for w in words)
         with self._op() as db:
-            return db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
-                              "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
-                              (q, k)).fetchall()
+            got = db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
+                             "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
+                             (q, k)).fetchall()
+            if not corrected:
+                return got
 
-    def _corrected(self, hits):
-        """hits [(id, content, created)] with each corrected note replaced by its newest correction,
-        once each, in order. A link whose correction is gone (forgotten) is ignored."""
-        if not hits:
-            return hits
-        with self._op() as db:
-            links = {(o, oc): (n, nc) for o, oc, n, nc in
-                     db.execute("SELECT old_id, old_created, new_id, new_created FROM corrections").fetchall()}
-            if not links:
-                return hits
-            notes = {(i, c): t for i, t, c in db.execute("SELECT id, content, created FROM notes").fetchall()}
-        out, seen = [], set()
-        for nid, content, created in hits:
-            key, path = (nid, created), {(nid, created)}
-            while key in links and links[key] in notes and links[key] not in path:
-                key = links[key]
-                path.add(key)
-            if key not in seen:
-                seen.add(key)
-                out.append((key[0], notes.get(key, content), key[1]))
-        return out
+            def link(key):
+                return db.execute("SELECT new_id, new_created FROM corrections WHERE old_id = ? AND old_created IS ?",
+                                  key).fetchone()
+
+            def note(key):
+                row = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", key).fetchone()
+                return row[0] if row else None
+            return _corrected(got, link, note)
 
     # ------------------------------------------------------------------ recall (hot path)
     def recall(self, query, k=5, budget=RECALL_BUDGET):
         t0 = time.monotonic()
         lines, ids, src, err = [], [], "none", None
-        rows = [r for r in self._rows() if r[3]]
+        with self._op() as db:                 # the notes and their corrections from the same version
+            every = db.execute("SELECT id, content, kind, emb, created FROM notes").fetchall()
+            links = {(o, oc): (n, nc) for o, oc, n, nc in
+                     db.execute("SELECT old_id, old_created, new_id, new_created FROM corrections").fetchall()}
+        rows = [r for r in every if r[3]]
         if rows:
             try:
                 q = self.embed([query[:500]], timeout=budget)[0]
                 m = np.stack([np.frombuffer(r[3], np.float32) for r in rows])
                 s = m @ q
                 order = np.argsort(-s)[:k]
-                hits = self._corrected([(rows[i][0], rows[i][1], rows[i][4]) for i in order if s[i] >= MIN_SCORE])
+                texts = {(r[0], r[4]): r[1] for r in every} if links else {}
+                hits = _corrected([(rows[i][0], rows[i][1], rows[i][4]) for i in order if s[i] >= MIN_SCORE],
+                                  links.get, texts.get)
                 lines, ids, src = [c for _, c, _ in hits], [i for i, _, _ in hits], "local"
             except Exception as e:
                 err = str(e)[:80]
         if src == "none" and time.monotonic() - t0 < budget:
             try:
-                got = self._corrected(self._fts(query, k))
+                got = self._fts(query, k)
                 lines, ids, src = [c for _, c, _ in got], [i for i, _, _ in got], "text"
             except Exception as e:
                 err = err or str(e)[:80]
@@ -359,7 +379,7 @@ class LocalMemory:
                 if i >= 0 and s[i] >= 0.5:
                     target = (rows[i][0], rows[i][4])
             except Exception:
-                got = self._fts(what, 1)
+                got = self._fts(what, 1, corrected=False)   # the note named, as forget always found it
                 target = (got[0][0], got[0][2]) if got else None
         return target
 

@@ -12,7 +12,9 @@ follows a switch without a restart.
 
 Consolidation merges notes that say the same thing (the same words, ignoring case and spacing):
 the earliest is kept, with its id, kind and time, and an embedding from a duplicate when it has
-none. It writes a new file and never opens the old one for writing. The new number is one that no file
+none. A correction's link (memory.py, corrections) is carried to the notes kept: a link from or to a
+merged duplicate moves to the note it was merged into, and one that would link a note to itself is
+dropped. It writes a new file and never opens the old one for writing. The new number is one that no file
 uses, a deleted version's journal or WAL included: SQLite would apply those to the new file.
 
 The fence: vector-memory.lock, an flock. Every LocalMemory operation, opening the store included,
@@ -59,6 +61,13 @@ def _notes(con):
     return con.execute("SELECT id, content, kind, created, emb FROM notes ORDER BY created, id").fetchall()
 
 
+def _links(con):
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'corrections'").fetchone():
+        return []
+    return con.execute("SELECT old_id, old_created, new_id, new_created FROM corrections "
+                       "ORDER BY new_created, new_id").fetchall()
+
+
 def _tmpdir(base):
     os.makedirs(os.path.dirname(base), exist_ok=True)
     return tempfile.TemporaryDirectory(dir=os.path.dirname(base), prefix=".vector-memory-")   # 0700
@@ -82,6 +91,26 @@ def tidy(rows):
     return kept
 
 
+def carry(links, rows, kept):
+    """The links that hold among the kept notes: each note's key (id, created) mapped to the kept
+    note with its text (tidy's rule), in order, so the newest correction of a note wins."""
+    keep = {}
+    for nid, content, kind, created, emb in kept:
+        key = " ".join((content or "").lower().split())
+        if key:
+            keep[key] = (nid, created)
+    to = {}
+    for nid, content, kind, created, emb in rows:
+        key = " ".join((content or "").lower().split())
+        to[(nid, created)] = keep[key] if key else (nid, created)
+    out = {}
+    for o, oc, n, nc in links:
+        old, new = to.get((o, oc)), to.get((n, nc))
+        if old and new and old != new:
+            out[old] = new
+    return [(*old, *new) for old, new in out.items()]
+
+
 def consolidate(base=None):
     """Tidy the version in force into a new version and make it current. The old one is left as it is."""
     base = base or memory.DB
@@ -92,11 +121,11 @@ def consolidate(base=None):
             while any(os.path.exists(path_of(n, base) + side) for side in ("", ".part") + SIDE):
                 n += 1                          # a deleted version's journal: SQLite would apply it to ours
             copy = _private_copy(path_of(was, base), tmp, "source.sqlite")
-            rows = []
+            rows, links = [], []
             if copy:
                 con = _open_copy(copy)
                 try:
-                    rows = _notes(con)
+                    rows, links = _notes(con), _links(con)
                 finally:
                     con.close()
             kept = tidy(rows)
@@ -107,6 +136,8 @@ def consolidate(base=None):
                 con.executescript(SCHEMA)
                 con.executemany("INSERT INTO notes (id, content, kind, created, emb) VALUES (?, ?, ?, ?, ?)", kept)
                 con.execute("INSERT INTO notes_fts (notes_fts) VALUES ('rebuild')")
+                con.executemany("INSERT INTO corrections (old_id, old_created, new_id, new_created) VALUES (?, ?, ?, ?)",
+                                carry(links, rows, kept))
                 con.commit()
             finally:
                 con.close()

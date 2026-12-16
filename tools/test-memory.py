@@ -5,7 +5,8 @@
 
 The case (vector#61): the host files a note, then corrects it once. Searching for words that only the
 original holds returns the correction, and never the original. Covered on both of recall's paths:
-full text (the model endpoint can't embed, as offline) and embeddings. Real SQLite in a throwaway
+full text (the model endpoint can't embed, as offline) and embeddings, and after a consolidation
+(memory_versions.py) has merged a copy of the corrected note. Real SQLite in a throwaway
 home; no model is called. Exit 1 on any failure.
 
 The embedding endpoint is replaced (see `offline` and `Embedder`): offline it refuses every call, as
@@ -41,6 +42,7 @@ except ImportError:
 import numpy as np  # noqa: E402
 
 from holo.vector import memory  # noqa: E402
+from holo.vector import memory_versions  # noqa: E402
 
 BAD = [0]
 
@@ -128,6 +130,24 @@ ok(r.get("ok") is True, "embedded: the note found by its description is correcte
 lines, stats = m.recall(QUERY)
 ok(lines == [CORRECTION] and stats["recall_source"] == "local",
    "embedded: recall by the original's words returns the correction and excludes the original", f"{lines} {stats}")
+
+# ---------------------------------------------------------------- consolidation keeps the correction
+# The original is filed twice; the copy filed last is the one corrected. Consolidation merges the copy into
+# the earlier note, so the link has to move with it, or the original comes back.
+store("consolidated")
+m = memory.LocalMemory()
+m.embed = offline
+m.remember(ORIGINAL, "plan")
+m.remember(OTHER, "preference")
+m.remember(ORIGINAL.lower(), "plan")
+ok(m.correct("that", CORRECTION).get("ok") is True, "consolidated: the later copy of the note is corrected")
+r = memory_versions.consolidate()
+ok(r["merged"] == 1 and memory_versions.current() == 2, "consolidated: the copy is merged into a new version", str(r))
+lines, _ = m.recall(QUERY)
+ok(lines == [CORRECTION],
+   "consolidated: recall by the original's words returns the correction and excludes the original", str(lines))
+ok(memory_versions.use(1)["ok"] and sorted(m.recall(QUERY)[0]) == sorted([ORIGINAL, CORRECTION]),
+   "consolidated: version 1 is as it was (its first copy was never corrected)")
 
 print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")
 sys.exit(1 if BAD[0] else 0)
