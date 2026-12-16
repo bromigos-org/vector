@@ -5,6 +5,7 @@
   forget(what)             -> {"ok", ...}       "" or "that": the last thing filed
   correct(what, text)      -> {"ok", ...}       file text as the correction of a note (found as forget finds it)
   links(key)               -> {...} or None     a note as filed, the correction it got and the note it corrects
+  corrections(since, hours) -> [{...}]          the nightly view: the last day's corrections, each with its original
   summarize(turns)                              end of a conversation: keep its durable facts
   warm(), refresh(), last_written
 
@@ -471,6 +472,22 @@ class LocalMemory:
             return {"id": nid, "created": created, "content": row[0], "kind": row[1],
                     "corrected_by": note(*fwd) if fwd else None,
                     "corrects": [n for n in (note(*b) for b in back) if n]}
+
+    def corrections(self, since=None, hours=24):
+        """The nightly view: every correction filed since `since` (seconds since the epoch; by default
+        the last `hours`), oldest first, each {"kind", "original", "correction"}, the two notes as
+        {"id", "created", "content"} with their text exactly as filed. Read in one snapshot. A link
+        whose original or correction is gone (forgotten) has nothing to quote and is left out."""
+        since = time.time() - hours * 3600 if since is None else since
+        with self._op() as db, _snapshot(db):
+            rows = db.execute(
+                "SELECT o.id, o.created, o.content, n.id, n.created, n.content, n.kind FROM corrections c "
+                "JOIN notes o ON o.id = c.old_id AND o.created IS c.old_created "
+                "JOIN notes n ON n.id = c.new_id AND n.created IS c.new_created "
+                "WHERE c.new_created >= ? ORDER BY c.new_created, c.new_id", (since,)).fetchall()
+        return [{"kind": kind, "original": {"id": oi, "created": oc, "content": ot},
+                 "correction": {"id": ni, "created": nc, "content": nt}}
+                for oi, oc, ot, ni, nc, nt, kind in rows]
 
     def warm(self):
         def go():

@@ -3,6 +3,7 @@
   bromigos-holo memory consolidate   tidy the current version into a new one, and use it
   bromigos-holo memory versions      every version, its notes, and which one is in force
   bromigos-holo memory use N         switch to version N (undo a consolidation: use the one before)
+  bromigos-holo memory corrections [HOURS]   the nightly view: what was corrected in the last day (or HOURS)
 
 Version 1 is the store as it always was (~/.local/share/bromigos/vector-memory.sqlite); version
 N > 1 is vector-memory.vN.sqlite beside it. The number in force is in vector-memory.current (no
@@ -224,7 +225,21 @@ def snapshot(dst, base=None):
     return True
 
 
-USAGE = "bromigos-holo memory versions|consolidate|use N"
+USAGE = "bromigos-holo memory versions|consolidate|use N|corrections [HOURS]"
+
+
+def corrections(hours=24):
+    """The nightly view as text: each correction of the last `hours`, its time and kind, the original
+    quote as filed and the correction (memory.LocalMemory.corrections)."""
+    got = memory.LocalMemory().corrections(hours=hours)
+    if not got:
+        return [f"no memories corrected in the last {hours:g} hours"]
+    out = []
+    for c in got:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(c["correction"]["created"]))
+        out += [f"{when}  {c['kind'] or 'note'}", f"  was: {c['original']['content']}",
+                f"  now: {c['correction']['content']}"]
+    return out
 
 
 def main(argv):
@@ -246,6 +261,9 @@ def main(argv):
             print(r["detail"], file=sys.stderr)
             return 1
         print(f"memory version {r['to']} in force (was {r['from']})")
+        return 0
+    if verb == "corrections" and len(argv) <= 2 and (len(argv) == 1 or argv[1].replace(".", "", 1).isdigit()):
+        print("\n".join(corrections(float(argv[1]) if len(argv) == 2 else 24)))
         return 0
     print(USAGE, file=sys.stderr)
     return 2
