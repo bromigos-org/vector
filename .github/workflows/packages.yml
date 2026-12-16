@@ -91,7 +91,7 @@ jobs:
     name: Build and check bromigos-vector (nothing signed or published)
     if: github.event_name == 'pull_request'
     runs-on: ${{ vars.CI_RUNNER_PACKAGES || 'ubuntu-latest' }}
-    container: archlinux:base-devel
+    container: ghcr.io/archlinux/archlinux:base-devel
     timeout-minutes: 30
     steps:
       # git first, so actions/checkout makes a real clone (pkgver() reads history).
@@ -133,7 +133,7 @@ jobs:
     # public bucket alone (PKGS_PRIMARY=public). A public repository must not set it
     # (bromigOS tools/release/go-public.sh --ci unsets it).
     runs-on: ${{ !inputs.hosted && vars.CI_RUNNER_PACKAGES || 'ubuntu-latest' }}
-    container: archlinux:base-devel
+    container: ghcr.io/archlinux/archlinux:base-devel
     timeout-minutes: 60
     steps:
       # git first, so actions/checkout makes a real clone (pkgver() reads history).

@@ -101,3 +101,15 @@ jobs:
           python3 tools/test-launcher-verbs.py
           python3 tools/test-launcher-unit.py
           python3 tools/test-launcher-entries.py
+
+  # Every image CI starts in comes from a registry that needs no login (.github/scripts/image_pulls.py,
+  # a copy of bromigOS's). From 2026-12-16 GitHub's runners could not pull from Docker Hub
+  # ("incorrect username or password", then 429s): the package build's archlinux:base-devel
+  # container failed before its first step. Arch Linux's own images are on GHCR.
+  images:
+    name: No CI image from Docker Hub, and every one pulls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 .github/scripts/image_pulls.py pull
