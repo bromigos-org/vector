@@ -149,5 +149,80 @@ ok(lines == [CORRECTION],
 ok(memory_versions.use(1)["ok"] and sorted(m.recall(QUERY)[0]) == sorted([ORIGINAL, CORRECTION]),
    "consolidated: version 1 is as it was (its first copy was never corrected)")
 
+# ---------------------------------------------------------------- consolidation, a correction only in case
+# The host fixes a name's spelling and nothing else. Consolidation's rule (ignore case and spacing) makes
+# the two one note, the earlier kept; the corrected spelling must be what that note says afterwards.
+store("case-only")
+m = memory.LocalMemory()
+m.embed = offline
+m.remember(ORIGINAL.lower(), "plan")
+ok(m.correct("that", ORIGINAL).get("ok") is True, "consolidated, case only: the note's spelling is corrected")
+ok(m.recall(QUERY)[0] == [ORIGINAL], "consolidated, case only: before, the corrected spelling is recalled")
+r = memory_versions.consolidate()
+ok(r["merged"] == 1, "consolidated, case only: the two are merged into one note", str(r))
+lines, _ = m.recall(QUERY)
+ok(lines == [ORIGINAL], "consolidated, case only: the corrected spelling is recalled, not the original's", str(lines))
+
+# A chain that comes back to the original's words in a new spelling: A, corrected to B, corrected to A'.
+store("case-chain")
+m = memory.LocalMemory()
+m.embed = offline
+m.remember(ORIGINAL.lower(), "plan")
+m.correct("that", CORRECTION)
+m.correct("that", ORIGINAL)
+memory_versions.consolidate()
+ok(m.recall(QUERY)[0] == [ORIGINAL] and m.recall("heating engineer Friday")[0] == [ORIGINAL],
+   "consolidated, case only: a chain back to the original's words recalls its last spelling",
+   f"{m.recall(QUERY)[0]} {m.recall('heating engineer Friday')[0]}")
+
+# ---------------------------------------------------------------- one snapshot for a full-text recall
+# Another process forgets the correction between recall's hit query and its reads of the links. The real
+# forget (LocalMemory._delete) runs on its own connection; it waits at most 0.2 s for the lock, as
+# SQLite's busy timeout does, and gives up with "database is locked" (sqlite3.OperationalError).
+store("snapshot")
+m = memory.LocalMemory()
+m.embed = offline
+m.remember(ORIGINAL, "plan")
+m.correct("that", CORRECTION)
+fixed = m.last_written[0]
+other = memory.LocalMemory()
+other.embed = offline
+with other._op() as db:
+    db.execute("PRAGMA busy_timeout = 200")
+race = {}
+
+
+class Between:
+    """m's connection: after the full-text hit query, before the next read, the other forgets."""
+
+    def __init__(self, con):
+        self.con = con
+
+    def execute(self, sql, *a):
+        if race.get("hits") and "tried" not in race:
+            race["tried"] = True
+            try:
+                race["forgot"] = other._delete(fixed) is not None
+            except sqlite3.OperationalError:                # locked: recall's read transaction holds it
+                race["forgot"] = False
+        cur = self.con.execute(sql, *a)
+        if "MATCH" in sql:
+            race["hits"] = True
+        return cur
+
+    def __getattr__(self, name):
+        return getattr(self.con, name)
+
+
+m.db = Between(m.db)
+lines, _ = m.recall("Hartley Plumbing boiler Tuesday heating engineer Friday")      # both notes' words
+m.db = m.db.con
+ok(race.get("tried") and not (ORIGINAL in lines and CORRECTION in lines),
+   "a forget between the hit query and the link reads does not return both notes", f"{lines} {race}")
+ok(lines in ([CORRECTION], [ORIGINAL]), "and recall gives one consistent answer", str(lines))
+if not race.get("forgot"):
+    other._delete(fixed)                                  # the forget, once recall is done
+ok(m.recall(QUERY)[0] == [ORIGINAL], "once the correction is forgotten, the original is recalled again")
+
 print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")
 sys.exit(1 if BAD[0] else 0)

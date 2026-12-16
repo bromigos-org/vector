@@ -184,6 +184,16 @@ def Memory():  # noqa: N802  (called like the class it used to be)
     return LocalMemory()
 
 
+@contextlib.contextmanager
+def _snapshot(db):
+    """Reads in one SQLite read transaction: every SELECT inside sees the same state of the store."""
+    db.execute("BEGIN")
+    try:
+        yield
+    finally:
+        db.rollback()                           # a read: nothing to keep
+
+
 def _corrected(hits, link, note):
     """hits [(id, content, created)] with each corrected note replaced by its newest correction, once
     each, in order. link(key) gives the correction's key, note(key) its text (None: gone, as after a
@@ -291,12 +301,14 @@ class LocalMemory:
 
     def _fts(self, query, k, corrected=True):
         """Full-text hits [(id, content, created)]. corrected: each corrected note given as its newest
-        correction, the links read in the same fence (the same version) as the hits."""
+        correction, the links and notes read in the same fence (the same version) and the same read
+        transaction (one snapshot) as the hits, so a forget meanwhile can't show both a note and its
+        correction."""
         words = [w for w in "".join(c if c.isalnum() else " " for c in query.lower()).split() if len(w) > 2][:12]
         if not words:
             return []
         q = " OR ".join(f'"{w}"' for w in words)
-        with self._op() as db:
+        with self._op() as db, _snapshot(db):
             got = db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
                              "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
                              (q, k)).fetchall()
@@ -316,7 +328,7 @@ class LocalMemory:
     def recall(self, query, k=5, budget=RECALL_BUDGET):
         t0 = time.monotonic()
         lines, ids, src, err = [], [], "none", None
-        with self._op() as db:                 # the notes and their corrections from the same version
+        with self._op() as db, _snapshot(db):  # the notes and their corrections: one version, one snapshot
             every = db.execute("SELECT id, content, kind, emb, created FROM notes").fetchall()
             links = {(o, oc): (n, nc) for o, oc, n, nc in
                      db.execute("SELECT old_id, old_created, new_id, new_created FROM corrections").fetchall()}
