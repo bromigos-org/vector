@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""VECTOR's local memory (holo/vector/memory.py): a corrected note is recalled as its correction.
+
+    python3 tools/test-memory.py
+
+The case (vector#61): the host files a note, then corrects it once. Searching for words that only the
+original holds returns the correction, and never the original. Covered on both of recall's paths:
+full text (the model endpoint can't embed, as offline) and embeddings. Real SQLite in a throwaway
+home; no model is called. Exit 1 on any failure.
+
+The embedding endpoint is replaced (see `offline` and `Embedder`): offline it refuses every call, as
+the real one does when it can't be reached (memory.embed, holo/vector/memory.py, raises from
+urllib); online it returns what memory.embed returns, one unit float32 row per input text, in order.
+"""
+import os
+import sqlite3
+import sys
+import tempfile
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+TMP = tempfile.mkdtemp(prefix="vector-memory-test-")
+HOME = os.path.join(TMP, "home")
+os.makedirs(HOME)
+os.environ.update(HOME=HOME, XDG_STATE_HOME=os.path.join(HOME, ".local/state"),
+                  XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_RUNTIME_DIR=os.path.join(TMP, "run"))
+os.makedirs(os.environ["XDG_RUNTIME_DIR"])
+sys.path.insert(0, REPO)
+
+try:                                   # CI: no bromigos-core, so no private overlay module; an empty one,
+    import bromigos_private  # noqa: F401   as on a fresh clone (holo/private.py), as test-memory-versions.py does
+except ImportError:
+    with open(os.path.join(TMP, "bromigos_private.py"), "w") as f:
+        f.write("def data(): return {}\ndef present(): return False\ndef get(key, default=None): return default\n"
+                "def url(name, path='', default=''): return default\ndef vault(name, default=''): return default\n"
+                "def vault_root(default=''): return default\ndef lan_domain(default=''): return default\n"
+                "def path(name, default=''): return default\nPATH = ''\n")
+    sys.path.insert(0, TMP)
+
+import numpy as np  # noqa: E402
+
+from holo.vector import memory  # noqa: E402
+
+BAD = [0]
+
+
+def ok(cond, what, detail=""):
+    print(f"{'pass' if cond else 'FAIL'}  {what}" + (f"  ({detail})" if detail and not cond else ""))
+    BAD[0] += not cond
+
+
+def store(name):
+    d = os.path.join(HOME, ".local/share/bromigos", name)
+    os.makedirs(d, exist_ok=True)
+    memory.DB = os.path.join(d, "vector-memory.sqlite")
+    return memory.DB
+
+
+def offline(texts, timeout=5.0):
+    raise OSError("model endpoint unreachable")      # what urlopen raises with no endpoint
+
+
+class Embedder:
+    """memory.embed's shape: one unit float32 row per text, in order. A bag of hashed words, so texts
+    that share words are close and texts that share none are not."""
+    DIM = 256
+
+    def __call__(self, texts, timeout=5.0):
+        if not texts:
+            raise ValueError("no input")
+        m = np.zeros((len(texts), self.DIM), np.float32)
+        for i, t in enumerate(texts):
+            for w in "".join(c if c.isalnum() else " " for c in t.lower()).split():
+                m[i, zlib.crc32(w.encode()) % self.DIM] += 1
+        return m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+
+
+ORIGINAL = "The boiler service is booked with Hartley Plumbing on Tuesday"
+CORRECTION = "The heating engineer now comes on Friday morning instead"
+OTHER = "Sir takes his tea without sugar"
+QUERY = "Hartley Plumbing boiler Tuesday"            # only the original holds these words
+
+# ---------------------------------------------------------------- full text (offline)
+store("text")
+m = memory.LocalMemory()
+m.embed = offline
+m.remember(OTHER, "preference")
+m.remember(ORIGINAL, "plan")
+lines, stats = m.recall(QUERY)
+ok(lines == [ORIGINAL] and stats["recall_source"] == "text", "before the correction, the original is recalled",
+   f"{lines} {stats}")
+r = m.correct("that", CORRECTION)
+ok(r.get("ok") is True, "a note is corrected once", str(r))
+lines, stats = m.recall(QUERY)
+ok(CORRECTION in lines and ORIGINAL not in lines,
+   "recall by the original's words returns the correction and excludes the original", f"{lines} {stats}")
+ok(stats["recalled"] == len(lines) == 1, "the correction is recalled once", f"{lines} {stats}")
+lines, _ = m.recall("heating engineer Friday")
+ok(lines == [CORRECTION], "the correction's own words recall it once", str(lines))
+lines, _ = m.recall("tea sugar")
+ok(lines == [OTHER], "a note that was never corrected is recalled as it is", str(lines))
+con = sqlite3.connect(memory.DB)
+kinds = dict(con.execute("SELECT content, kind FROM notes").fetchall())
+con.close()
+ok(kinds.get(ORIGINAL) == "plan" and kinds.get(CORRECTION) == "plan",
+   "the original is kept as it was, and the correction is filed under its kind", str(kinds))
+
+# ---------------------------------------------------------------- by description, and nothing to correct
+r = m.correct("nothing like this was ever filed zzz", "Whatever it was is wrong")
+ok(r.get("ok") is False, "correcting what isn't there files nothing", str(r))
+con = sqlite3.connect(memory.DB)
+n = con.execute("SELECT count(*) FROM notes").fetchone()[0]
+con.close()
+ok(n == 3, "and leaves the notes as they were", str(n))
+
+# ---------------------------------------------------------------- embeddings
+store("embedded")
+m = memory.LocalMemory()
+m.embed = Embedder()
+m.remember(OTHER, "preference")
+m.remember(ORIGINAL, "plan")
+lines, stats = m.recall(QUERY)
+ok(lines == [ORIGINAL] and stats["recall_source"] == "local", "embedded: before the correction, the original",
+   f"{lines} {stats}")
+r = m.correct("Hartley Plumbing boiler", CORRECTION)
+ok(r.get("ok") is True, "embedded: the note found by its description is corrected", str(r))
+lines, stats = m.recall(QUERY)
+ok(lines == [CORRECTION] and stats["recall_source"] == "local",
+   "embedded: recall by the original's words returns the correction and excludes the original", f"{lines} {stats}")
+
+print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")
+sys.exit(1 if BAD[0] else 0)
