@@ -120,6 +120,17 @@ return the first receipt and send nothing ("Already handed on at 14:02; not sent
 The ledger is `~/.local/state/bromigos/vector-shift.jsonl`. It also records each control he
 made and whether it worked.
 
+## "Show me GS-12"
+
+"Show me GS-12", "open that session", "pull up the csv export job" or "put it on my screen" opens
+one session where you can see it, and changes nothing on the shift. VECTOR finds the session as a
+stop does (by its reference, by words from its title, or the one he last talked about; one short
+question when it can't tell), says "Opening GS-12 on your screen.", and writes a `shift.show` event
+with the session's reference and link: the desktop and BRODEC follow that event to the nearest
+screen, and the answer carries the session's own link for a screen that doesn't. It works while
+VECTOR is switched off, because it only reads. A question ("show me what's stuck") stays a status
+question, and nothing that is not a session is shown.
+
 ## "Did you call X?"
 
 He answers from his own log of tool calls, never from memory (`tool_log`,

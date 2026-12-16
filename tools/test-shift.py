@@ -215,6 +215,10 @@ FIXTURES = [
     ("queue a job to buy more storage", "refuse", {}),
     ("have a ghost show me the vault token", "refuse", {}),
     ("have the ghosts log in to the bank as me", "refuse", {}),
+    ("show me GS-214", "show_me", {"target": "GS-214"}),
+    ("open that session", "show_me", {"target": "that"}),
+    ("pull up the csv export job", "show_me", {"hint": "csv export"}),
+    ("put it on my screen", "show_me", {"target": "that"}),
     ("stop talking", "none", {}),
     ("what's the weather like", "none", {}),
     ("tell me what's running", "status", {"ask": "doing"}),
@@ -224,6 +228,8 @@ for words, kind, fields in FIXTURES:
     good = it.kind == kind and all(getattr(it, k) == v for k, v in fields.items())
     ok(good, f"intent: {words!r} -> {kind} {fields or ''}",
        f"got {it.kind} " + str({k: getattr(it, k) for k in ("ask", "target", "hint", "company", "goal", "tool", "then")}))
+for words in ("show me what's stuck", "show me the vault token", "show me the money", "open the pod bay doors"):
+    ok(intents.classify(words, companies=COMP).kind != "show_me", f"not a session to show: {words!r}")
 ok(all(intents.classify(w, companies=COMP).question.count("?") == 1 for w, k, _ in FIXTURES if k == "clarify"),
    "every clarification is one question")
 for src in ("session", "ghost", "tool", "guest"):
@@ -279,6 +285,18 @@ def act(words, **kw):
 print("  transcript: the store answers" if TRANSCRIPT else "", end="\n" if TRANSCRIPT else "")
 r = act("what are the ghosts doing?")
 ok(r["intent"] == "status" and len(r["cite"]) == 2, "status through act")
+n = len(GH_SEEN)
+from holo.vector import events  # noqa: E402
+r = act("show me GS-214")
+shown = [json.loads(line) for line in open(events.PATH)] if os.path.exists(events.PATH) else []
+ok(r["intent"] == "show_me" and r["done"] and r["echo"] == "Opening GS-214 on your screen." and len(GH_SEEN) == n,
+   "show me: it opens the session and changes nothing on the shift", r)
+ok(any(e.get("type") == "shift.show" and e.get("ref") == r["cite"] for e in shown), "show me: the screens follow the shift.show event")
+r = act("show me GS-999")
+ok(r["intent"] == "clarify" and "GS-999" in r["asked"], "show me a session that isn't there: one question", r)
+act("no")
+r = shift.act("show me GS-214", switched_off=True)
+ok(r["intent"] == "show_me" and r["done"], "show me works while he's switched off: it only reads", r)
 r = act("stop GS-214")
 ok(r["done"] and GH_SEEN[-1] == ["issue", "edit", "57", "-R", "my-org/app", "--remove-label", "agent-ready"],
    "stop a fleet job: its start label comes off", GH_SEEN[-1:])

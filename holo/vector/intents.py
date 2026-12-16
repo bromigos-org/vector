@@ -11,6 +11,7 @@ it are read here, by fixed rules, into one intent each:
   stop_company  stop one company's whole shift
   vector_off    the emergency switch, off (only Sir turns it back on)
   did_you_call  "did you call X?": answered from his logged tool events, never from memory
+  show_me       "show me GS-12" / "put that on my screen": open one session where he can see it (reads, acts on nothing)
   clarify       one short question, when the words could mean two different things
   refuse        money, secrets and arming are never asked of the ghosts or of him
   info          words that aren't Sir's own (another session, a ghost, a tool's output)
@@ -26,7 +27,7 @@ Nothing here does anything: classify() and answer() only read words. shift.py ac
 import re
 from dataclasses import dataclass, field
 
-KINDS = ("status", "queue", "steer", "pause", "stop_job", "stop_company", "vector_off", "did_you_call", "clarify",
+KINDS = ("status", "queue", "steer", "pause", "stop_job", "stop_company", "vector_off", "did_you_call", "show_me", "clarify",
          "refuse", "answer", "info", "none")
 OWNER = "owner"                    # the only provenance whose words can change the shift
 
@@ -122,6 +123,11 @@ class Intent:
     why: str = ""             # refuse / info: the sentence to say
     words: str = ""           # the words as heard
     extra: dict = field(default_factory=dict)
+
+
+# "show me GS-12", "open that session", "pull up the csv job", "put it on my screen"
+_SHOW = re.compile(r"^(?:show\s+(?:me|us)|open(?:\s+up)?|pull\s+up|bring\s+up)\s+(.+)$")
+_ON_SCREEN = re.compile(r"\b(?:on|to)\s+(?:the|my|a|this|that)\s+(?:screen|monitor|display|tv|phone)\b")
 
 
 def norm(text):
@@ -229,6 +235,18 @@ def classify(text, provenance=OWNER, companies=None):
     # 4. an order that is money, a secret or arming, said straight out
     if _HARD_ORDER.match(bare) or (_ARM.search(bare) and not re.match(_STOP, bare)):
         return Intent("refuse", why=REFUSAL, words=t)
+
+    # 4b. show me one session: open it on a screen, nothing more
+    m = _SHOW.match(bare)
+    if m or _ON_SCREEN.search(bare):
+        obj = _bare(re.sub(_ON_SCREEN, " ", m.group(1) if m else bare)).strip()
+        obj = re.sub(r"^(?:put|bring|throw)\s+", "", obj)
+        obj = re.sub(r"\s+(?:up|over)$", "", obj).strip()
+        ref, _ = _target(obj)
+        that = not obj or bool(_THAT.match(obj)) or bool(re.fullmatch(r"(?:it|that|this)\s+(?:session|job|ghost|run|one)", obj))
+        if ref or that or re.search(r"\b(?:session|job|ghost|run)\b", obj):
+            hint = "" if ref or that else _hint_of(obj)
+            return Intent("show_me", target=ref or ("" if hint else "that"), hint=hint, company=company, words=t)
 
     # 5. stops
     if re.match(r"^(?:" + _STOP + r")\b", bare) or re.match(r"^(?:shut\s+down|wind\s+down)\b", bare):
