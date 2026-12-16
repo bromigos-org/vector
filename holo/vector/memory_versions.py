@@ -26,7 +26,9 @@ store or move the pointer. A store left with a hot journal (a crash mid-write) i
 journal, under the fence, and recovered on the private copy: the source and its journal are never
 touched, and no reader can recover it while the copy is taken.
 """
+import math
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -228,6 +230,15 @@ def snapshot(dst, base=None):
 USAGE = "bromigos-holo memory versions|consolidate|use N|corrections [HOURS]"
 
 
+def _hours(arg):
+    """HOURS as given on the command line: plain ASCII digits with an optional fraction, more than 0
+    and finite. None for anything else (a superscript, another script's digits, nan, inf, a sign)."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", arg):
+        return None
+    hours = float(arg)
+    return hours if math.isfinite(hours) and hours > 0 else None
+
+
 def corrections(hours=24):
     """The nightly view as text: each correction of the last `hours`, its time and kind, the original
     quote as filed and the correction (memory.LocalMemory.corrections)."""
@@ -262,9 +273,11 @@ def main(argv):
             return 1
         print(f"memory version {r['to']} in force (was {r['from']})")
         return 0
-    if verb == "corrections" and len(argv) <= 2 and (len(argv) == 1 or argv[1].replace(".", "", 1).isdigit()):
-        print("\n".join(corrections(float(argv[1]) if len(argv) == 2 else 24)))
-        return 0
+    if verb == "corrections" and len(argv) <= 2:
+        hours = _hours(argv[1]) if len(argv) == 2 else 24
+        if hours is not None:
+            print("\n".join(corrections(hours)))
+            return 0
     print(USAGE, file=sys.stderr)
     return 2
 

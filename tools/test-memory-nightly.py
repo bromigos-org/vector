@@ -104,5 +104,19 @@ ok(rc == 0 and A_WAS in text and A_NOW in text and B_WAS in text and B_NOW in te
    and OLD_WAS not in text and OLD_NOW not in text,
    "memory corrections prints each original quote and its correction", text)
 
+for bad in ("\u00b2", "\u0663", "nan", "inf", "-5", "0", "1e400", "x"):
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = memory_versions.main(["corrections", bad])
+    except Exception as e:                       # noqa: BLE001  a traceback is the failure this checks for
+        rc = f"{type(e).__name__}: {e}"
+    ok(rc == 2 and memory_versions.USAGE in err.getvalue() and not out.getvalue(),
+       f"memory corrections {bad!r} prints the usage and exits 2", str(rc))
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rc = memory_versions.main(["corrections", "72"])
+ok(rc == 0 and OLD_WAS in out.getvalue(), "memory corrections 72 lists the older correction too", out.getvalue())
+
 print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")
 sys.exit(1 if BAD[0] else 0)
