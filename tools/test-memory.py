@@ -175,10 +175,26 @@ ok(m.recall(QUERY)[0] == [ORIGINAL] and m.recall("heating engineer Friday")[0] =
    "consolidated, case only: a chain back to the original's words recalls its last spelling",
    f"{m.recall(QUERY)[0]} {m.recall('heating engineer Friday')[0]}")
 
+# The correction's words were already filed, earlier and in another case, as a note of their own.
+# Consolidation merges the correction into that older note; the correction's spelling must survive.
+store("case-older")
+m = memory.LocalMemory()
+m.embed = offline
+m.remember(CORRECTION.lower(), "plan")
+m.remember(ORIGINAL, "plan")
+ok(m.correct("that", CORRECTION).get("ok") is True, "consolidated, older copy: the note is corrected")
+r = memory_versions.consolidate()
+ok(r["merged"] == 1, "consolidated, older copy: the correction is merged into the older note", str(r))
+lines, _ = m.recall(QUERY)
+ok(lines == [CORRECTION],
+   "consolidated, older copy: recall by the original's words returns the correction as written", str(lines))
+
 # ---------------------------------------------------------------- one snapshot for a full-text recall
 # Another process forgets the correction between recall's hit query and its reads of the links. The real
-# forget (LocalMemory._delete) runs on its own connection; it waits at most 0.2 s for the lock, as
-# SQLite's busy timeout does, and gives up with "database is locked" (sqlite3.OperationalError).
+# forget (LocalMemory._delete) runs on its own connection, with SQLite's busy timeout set to 0.2 s: while
+# recall's read transaction holds the store, its commit waits that long and then fails with
+# sqlite3.OperationalError "database is locked" (any other error fails the test). The forget is then
+# made again once recall is done, as a caller retrying it would.
 store("snapshot")
 m = memory.LocalMemory()
 m.embed = offline
@@ -203,7 +219,9 @@ class Between:
             race["tried"] = True
             try:
                 race["forgot"] = other._delete(fixed) is not None
-            except sqlite3.OperationalError:                # locked: recall's read transaction holds it
+            except sqlite3.OperationalError as e:           # locked: recall's read transaction holds it
+                if "database is locked" not in str(e):
+                    raise
                 race["forgot"] = False
         cur = self.con.execute(sql, *a)
         if "MATCH" in sql:
@@ -219,9 +237,9 @@ lines, _ = m.recall("Hartley Plumbing boiler Tuesday heating engineer Friday")  
 m.db = m.db.con
 ok(race.get("tried") and not (ORIGINAL in lines and CORRECTION in lines),
    "a forget between the hit query and the link reads does not return both notes", f"{lines} {race}")
-ok(lines in ([CORRECTION], [ORIGINAL]), "and recall gives one consistent answer", str(lines))
-if not race.get("forgot"):
-    other._delete(fixed)                                  # the forget, once recall is done
+ok(lines == [CORRECTION], "the recall in flight returns the correction alone", f"{lines} {race}")
+ok(race.get("forgot") is False, "the forget waited 0.2 s for recall's snapshot and failed as locked", str(race))
+ok(other._delete(fixed) is not None, "the forget, made again once recall is done, succeeds")
 ok(m.recall(QUERY)[0] == [ORIGINAL], "once the correction is forgotten, the original is recalled again")
 
 print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")

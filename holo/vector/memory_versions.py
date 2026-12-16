@@ -14,10 +14,10 @@ Consolidation merges notes that say the same thing (the same words, ignoring cas
 the earliest is kept, with its id, kind and time, and an embedding from a duplicate when it has
 none. A correction (memory.py, corrections) is carried to the notes kept: each note's newest
 correction moves with it to the note it was merged into, and links to where its correction was merged.
-A correction merged into the note it corrects (only the case or spacing changed) gives that note its
-text, so the corrected spelling is what is recalled. It writes a new file and never opens the old
-one for writing. The new number is one that no file uses, a deleted version's journal or WAL
-included: SQLite would apply those to the new file.
+A note a correction was merged into (the note it corrects, when only the case or spacing changed, or
+an older note with the same words) takes its text, so the corrected spelling is what is recalled.
+It writes a new file and never opens the old one for writing. The new number is one that no file
+uses, a deleted version's journal or WAL included: SQLite would apply those to the new file.
 
 The fence: vector-memory.lock, an flock. Every LocalMemory operation, opening the store included,
 holds it shared; consolidate, versions, use and snapshot hold it exclusive while they copy the
@@ -96,32 +96,33 @@ def tidy(rows):
 def carry(links, rows, kept):
     """The kept notes and the corrections that hold among them. Each note's newest correction (as
     recall finds it, memory._corrected) is mapped to the kept note with its text (tidy's rule); a kept
-    note takes the newest correction of any note merged into it. A correction merged into the very note
-    it corrects (the same words, only the case or spacing changed) leaves no link: the kept note takes
-    its text, and its embedding when it has one."""
+    note takes the newest correction of any note merged into it. A kept note a correction was merged
+    into takes the newest such correction's text, and its embedding when it has one, so the spelling the
+    host corrected to is what is recalled, whether that note is the one corrected (only the case or
+    spacing changed: no link is left) or an older note with the same words."""
     def norm(content):
         return " ".join((content or "").lower().split())
+
+    def newer(a, b):
+        return b is None or (a[1] or 0, a[0]) > (b[1] or 0, b[0])
 
     keep = {norm(r[1]): (r[0], r[3]) for r in kept if norm(r[1])}
     by = {(r[0], r[3]): r for r in rows}
     to = {k: keep.get(norm(r[1]), k) for k, r in by.items()}
     nxt = {(o, oc): (n, nc) for o, oc, n, nc in links}
     text = {k: r[1] for k, r in by.items()}
-    best = {}
+    best, spelt = {}, {}
     for k in by:
         fid, _, fc = memory._corrected([(k[0], text[k], k[1])], nxt.get, text.get)[0]
         final = (fid, fc)
         if final == k:
             continue
-        was = best.get(to[k])
-        if was is None or (final[1] or 0, final[0]) > (was[1] or 0, was[0]):
+        if newer(final, best.get(to[k])):
             best[to[k]] = final
-    out, take = [], {}
-    for k, final in best.items():
-        if to[final] == k:
-            take[k] = by[final]
-        else:
-            out.append((*k, *to[final]))
+        if newer(final, spelt.get(to[final])):
+            spelt[to[final]] = final
+    out = [(*k, *to[final]) for k, final in best.items() if to[final] != k]
+    take = {k: by[final] for k, final in spelt.items()}
     now = []
     for nid, content, kind, created, emb in kept:
         c = take.get((nid, created))
