@@ -3,6 +3,7 @@
   recall(query, k, budget) -> (lines, stats)   the hot path, never longer than `budget` s
   remember(text, kind)     -> {"ok", ...}       returns at once
   forget(what)             -> {"ok", ...}       "" or "that": the last thing filed
+  correct(what, text)      -> {"ok", ...}       file text as the correction of a note (found as forget finds it)
   summarize(turns)                              end of a conversation: keep its durable facts
   warm(), refresh(), last_written
 
@@ -16,6 +17,10 @@ in force, its schema and the fence are here, in protected code (see "Versions" b
 operation holds the versions' shared fence and uses the version in force, so a running VECTOR
 follows a switch; a note is known by its id and creation time, never its id alone, because the
 same id can name another note in another version.
+
+A correction is a note of its own, linked to the note it corrects (corrections: old id and time ->
+new id and time). The original is kept as it was; recall returns the newest correction in its
+place, whichever of the two matched, and never the original while its correction exists.
 
 Every remember, forget, recall and search is written to the audit log with the text
 hashed and truncated, never in full. Protected safety code (guard.py).
@@ -53,6 +58,8 @@ SCHEMA = """
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT NOT NULL, kind TEXT,
                                       created REAL, emb BLOB);
     CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(content, content='notes', content_rowid='id');
+    CREATE TABLE IF NOT EXISTS corrections (old_id INTEGER NOT NULL, old_created REAL, new_id INTEGER NOT NULL,
+                                            new_created REAL, PRIMARY KEY (old_id, old_created));
 """
 
 
@@ -177,6 +184,39 @@ def Memory():  # noqa: N802  (called like the class it used to be)
     return LocalMemory()
 
 
+@contextlib.contextmanager
+def _snapshot(db):
+    """Reads in one SQLite read transaction: every SELECT inside sees the same state of the store."""
+    db.execute("BEGIN")
+    try:
+        yield
+    finally:
+        db.rollback()                           # a read: nothing to keep
+
+
+def _corrected(hits, link, note):
+    """hits [(id, content, created)] with each corrected note replaced by its newest correction, once
+    each, in order. link(key) gives the correction's key, note(key) its text (None: gone, as after a
+    forget; that link is ignored). Keys are (id, created), all read from one version."""
+    out, seen = [], set()
+    for nid, content, created in hits:
+        key, path, text = (nid, created), {(nid, created)}, content
+        while True:
+            nxt = link(key)
+            nxt = tuple(nxt) if nxt else None
+            if nxt is None or nxt in path:
+                break
+            t = note(nxt)
+            if t is None:
+                break
+            key, text = nxt, t
+            path.add(key)
+        if key not in seen:
+            seen.add(key)
+            out.append((key[0], text, key[1]))
+    return out
+
+
 class LocalMemory:
     """SQLite on this machine: notes, their embeddings, and a full-text index. With no path, the
     version in force (Versions, above); with one, that file alone (the evals' scratch copy)."""
@@ -259,29 +299,50 @@ class LocalMemory:
                            (e.astype(np.float32).tobytes(), nid, created))
             db.commit()
 
-    def _fts(self, query, k):
+    def _fts(self, query, k, corrected=True):
+        """Full-text hits [(id, content, created)]. corrected: each corrected note given as its newest
+        correction, the links and notes read in the same fence (the same version) and the same read
+        transaction (one snapshot) as the hits, so a forget meanwhile can't show both a note and its
+        correction."""
         words = [w for w in "".join(c if c.isalnum() else " " for c in query.lower()).split() if len(w) > 2][:12]
         if not words:
             return []
         q = " OR ".join(f'"{w}"' for w in words)
-        with self._op() as db:
-            return db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
-                              "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
-                              (q, k)).fetchall()
+        with self._op() as db, _snapshot(db):
+            got = db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
+                             "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
+                             (q, k)).fetchall()
+            if not corrected:
+                return got
+
+            def link(key):
+                return db.execute("SELECT new_id, new_created FROM corrections WHERE old_id = ? AND old_created IS ?",
+                                  key).fetchone()
+
+            def note(key):
+                row = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", key).fetchone()
+                return row[0] if row else None
+            return _corrected(got, link, note)
 
     # ------------------------------------------------------------------ recall (hot path)
     def recall(self, query, k=5, budget=RECALL_BUDGET):
         t0 = time.monotonic()
         lines, ids, src, err = [], [], "none", None
-        rows = [r for r in self._rows() if r[3]]
+        with self._op() as db, _snapshot(db):  # the notes and their corrections: one version, one snapshot
+            every = db.execute("SELECT id, content, kind, emb, created FROM notes").fetchall()
+            links = {(o, oc): (n, nc) for o, oc, n, nc in
+                     db.execute("SELECT old_id, old_created, new_id, new_created FROM corrections").fetchall()}
+        rows = [r for r in every if r[3]]
         if rows:
             try:
                 q = self.embed([query[:500]], timeout=budget)[0]
                 m = np.stack([np.frombuffer(r[3], np.float32) for r in rows])
                 s = m @ q
                 order = np.argsort(-s)[:k]
-                hits = [i for i in order if s[i] >= MIN_SCORE]
-                lines, ids, src = [rows[i][1] for i in hits], [rows[i][0] for i in hits], "local"
+                texts = {(r[0], r[4]): r[1] for r in every} if links else {}
+                hits = _corrected([(rows[i][0], rows[i][1], rows[i][4]) for i in order if s[i] >= MIN_SCORE],
+                                  links.get, texts.get)
+                lines, ids, src = [c for _, c, _ in hits], [i for i, _, _ in hits], "local"
             except Exception as e:
                 err = str(e)[:80]
         if src == "none" and time.monotonic() - t0 < budget:
@@ -316,7 +377,8 @@ class LocalMemory:
         events.emit("memory.file", space="vector", category=kind)
         return {"ok": True, "filed_under": kind}
 
-    def forget(self, what=""):
+    def _target(self, what):
+        """The note `what` names, as (id, created): "" or "that" the last filed, else the closest match."""
         target = None
         if (not what or what.strip().lower() in ("that", "it", "the last thing", "last")) and self.last_written:
             target = self.last_written[0]
@@ -329,8 +391,12 @@ class LocalMemory:
                 if i >= 0 and s[i] >= 0.5:
                     target = (rows[i][0], rows[i][4])
             except Exception:
-                got = self._fts(what, 1)
+                got = self._fts(what, 1, corrected=False)   # the note named, as forget always found it
                 target = (got[0][0], got[0][2]) if got else None
+        return target
+
+    def forget(self, what=""):
+        target = self._target(what)
         content = self._delete(target) if target is not None else None
         if content is None:
             audit("forget", query=digest(what), found=False)
@@ -341,6 +407,44 @@ class LocalMemory:
         from . import events
         events.emit("memory.forget", space="vector", n=1, ids=[str(target[0])])
         return {"ok": True, "forgot": content[:120]}
+
+    def correct(self, what, text):
+        """File text as the correction of the note `what` names; recall returns it in that note's place."""
+        text = " ".join(text.split())[:400]
+        if len(text) < 4:
+            raise ValueError("nothing to remember")
+        target = self._target(what)
+        if target is None:
+            audit("correct", query=digest(what), found=False)
+            return {"ok": False, "detail": "nothing in my own memory matches that"}
+        try:
+            emb = self.embed([text], timeout=1.0)[0]
+        except Exception:
+            emb = None                           # filed now, embedded later (_backfill)
+        with self._op() as db:
+            db.execute("BEGIN IMMEDIATE")      # the check, the note and the link in one write transaction
+            row = db.execute("SELECT content, kind FROM notes WHERE id = ? AND created IS ?", target).fetchone()
+            if not row:
+                db.commit()
+                old = key = None
+            else:
+                old, kind = row
+                created = time.time()
+                cur = db.execute("INSERT INTO notes (content, kind, created, emb) VALUES (?, ?, ?, ?)",
+                                 (text, kind, created, emb.astype(np.float32).tobytes() if emb is not None else None))
+                db.execute("INSERT INTO notes_fts (rowid, content) VALUES (?, ?)", (cur.lastrowid, text))
+                db.execute("INSERT OR REPLACE INTO corrections (old_id, old_created, new_id, new_created) "
+                           "VALUES (?, ?, ?, ?)", (*target, cur.lastrowid, created))
+                db.commit()
+                key = (cur.lastrowid, created)
+        if key is None:
+            audit("correct", query=digest(what), found=False)
+            return {"ok": False, "detail": "nothing in my own memory matches that"}
+        self.last_written = [key]
+        audit("correct", query=digest(what), id=target[0], was=digest(old), content=digest(text), ids=[key[0]])
+        from . import events
+        events.emit("memory.file", space="vector", category=kind)
+        return {"ok": True, "corrected": old[:120], "now": text[:120]}
 
     def warm(self):
         def go():

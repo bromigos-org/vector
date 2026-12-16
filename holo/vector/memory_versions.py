@@ -12,7 +12,11 @@ follows a switch without a restart.
 
 Consolidation merges notes that say the same thing (the same words, ignoring case and spacing):
 the earliest is kept, with its id, kind and time, and an embedding from a duplicate when it has
-none. It writes a new file and never opens the old one for writing. The new number is one that no file
+none. A correction (memory.py, corrections) is carried to the notes kept: each note's newest
+correction moves with it to the note it was merged into, and links to where its correction was merged.
+A note a correction was merged into (the note it corrects, when only the case or spacing changed, or
+an older note with the same words) takes its text, so the corrected spelling is what is recalled.
+It writes a new file and never opens the old one for writing. The new number is one that no file
 uses, a deleted version's journal or WAL included: SQLite would apply those to the new file.
 
 The fence: vector-memory.lock, an flock. Every LocalMemory operation, opening the store included,
@@ -59,6 +63,13 @@ def _notes(con):
     return con.execute("SELECT id, content, kind, created, emb FROM notes ORDER BY created, id").fetchall()
 
 
+def _links(con):
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'corrections'").fetchone():
+        return []
+    return con.execute("SELECT old_id, old_created, new_id, new_created FROM corrections "
+                       "ORDER BY new_created, new_id").fetchall()
+
+
 def _tmpdir(base):
     os.makedirs(os.path.dirname(base), exist_ok=True)
     return tempfile.TemporaryDirectory(dir=os.path.dirname(base), prefix=".vector-memory-")   # 0700
@@ -82,6 +93,44 @@ def tidy(rows):
     return kept
 
 
+def carry(links, rows, kept):
+    """The kept notes and the corrections that hold among them. Each note's newest correction (as
+    recall finds it, memory._corrected) is mapped to the kept note with its text (tidy's rule); a kept
+    note takes the newest correction of any note merged into it. A kept note a correction was merged
+    into takes the newest such correction's text, and its embedding when it has one, so the spelling the
+    host corrected to is what is recalled, whether that note is the one corrected (only the case or
+    spacing changed: no link is left) or an older note with the same words."""
+    def norm(content):
+        return " ".join((content or "").lower().split())
+
+    def newer(a, b):
+        return b is None or (a[1] or 0, a[0]) > (b[1] or 0, b[0])
+
+    keep = {norm(r[1]): (r[0], r[3]) for r in kept if norm(r[1])}
+    by = {(r[0], r[3]): r for r in rows}
+    to = {k: keep.get(norm(r[1]), k) for k, r in by.items()}
+    nxt = {(o, oc): (n, nc) for o, oc, n, nc in links}
+    text = {k: r[1] for k, r in by.items()}
+    best, spelt = {}, {}
+    for k in by:
+        fid, _, fc = memory._corrected([(k[0], text[k], k[1])], nxt.get, text.get)[0]
+        final = (fid, fc)
+        if final == k:
+            continue
+        if newer(final, best.get(to[k])):
+            best[to[k]] = final
+        if newer(final, spelt.get(to[final])):
+            spelt[to[final]] = final
+    out = [(*k, *to[final]) for k, final in best.items() if to[final] != k]
+    take = {k: by[final] for k, final in spelt.items()}
+    now = []
+    for nid, content, kind, created, emb in kept:
+        c = take.get((nid, created))
+        now.append((nid, c[1], kind, created, c[4] if c[4] is not None else emb) if c else
+                   (nid, content, kind, created, emb))
+    return now, out
+
+
 def consolidate(base=None):
     """Tidy the version in force into a new version and make it current. The old one is left as it is."""
     base = base or memory.DB
@@ -92,14 +141,14 @@ def consolidate(base=None):
             while any(os.path.exists(path_of(n, base) + side) for side in ("", ".part") + SIDE):
                 n += 1                          # a deleted version's journal: SQLite would apply it to ours
             copy = _private_copy(path_of(was, base), tmp, "source.sqlite")
-            rows = []
+            rows, links = [], []
             if copy:
                 con = _open_copy(copy)
                 try:
-                    rows = _notes(con)
+                    rows, links = _notes(con), _links(con)
                 finally:
                     con.close()
-            kept = tidy(rows)
+            kept, carried = carry(links, rows, tidy(rows))
             dst = path_of(n, base)
             part = os.path.join(tmp, "new.sqlite")
             con = sqlite3.connect(part)
@@ -107,6 +156,8 @@ def consolidate(base=None):
                 con.executescript(SCHEMA)
                 con.executemany("INSERT INTO notes (id, content, kind, created, emb) VALUES (?, ?, ?, ?, ?)", kept)
                 con.execute("INSERT INTO notes_fts (notes_fts) VALUES ('rebuild')")
+                con.executemany("INSERT INTO corrections (old_id, old_created, new_id, new_created) VALUES (?, ?, ?, ?)",
+                                carried)
                 con.commit()
             finally:
                 con.close()
