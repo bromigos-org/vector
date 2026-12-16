@@ -74,7 +74,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-create.py` | Free creation, against a stubbed CLI (`--live` makes a real job) |
 | `test-browser.py` | His browser's limits, headless, on a local test server |
 | `test-memory-versions.py` | His local memory's versions: consolidate makes a new version, switching back restores the old one exactly, a hot journal recovered only on a private copy, and the version fence with a write and an open reader overlapping |
-| `test-memory.py` | His local memory's corrections: a note corrected once is recalled as its correction, by the original's words, and the original is left out (full text, embeddings and after a consolidation, a correction only in case included; a forget mid-recall shows one answer, not both; no model called). By hand for now: CI doesn't run it yet |
+| `test-memory.py` | His local memory's corrections: a note corrected once is recalled as its correction, by the original's words, and the original is left out (full text, embeddings and after a consolidation, a correction only in case included; a forget mid-recall shows one answer, not both; no model called). (CI runs it) |
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
 | `test-motion.py` | Reduced motion, without GL |
@@ -82,7 +82,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-launcher-verbs.py` | The launcher's `start`, `stop [now]`, `restart [now]`, `status` and usage (the package build runs it) |
 | `test-launcher-unit.py` | His user service, `bromigos-vector.service`: the unit's settings, `systemd-analyze --user verify`, and the launcher's start, stop, restart and status through it, against a stand-in systemctl (CI and the package build run it) |
 | `test-privacy-guard.py` | The privacy guard's sops check (the package build runs it) |
-| `test-draft-scope.py` | Drafts keep to your words: the exact-match check, offline |
+| `test-draft-scope.py` | Drafts keep to your words: the exact-match check, offline (CI runs it) |
 | `test-claude.py` | Claude Code's records: read only, redacted, follow mode, on made-up transcripts (CI runs it) |
 | `test-attach.py` | Attachments: kinds, secrets refused, caps, images, the message for each brain, the socket's check and `ask --file` (CI runs it) |
 | `test-talk.py` | He speaks with his real voice: the portrait stream's `voice`, its fall back to a cadence, and the projector's speaking contacts, without GL (CI runs it) |
