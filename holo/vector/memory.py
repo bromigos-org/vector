@@ -4,6 +4,7 @@
   remember(text, kind)     -> {"ok", ...}       returns at once
   forget(what)             -> {"ok", ...}       "" or "that": the last thing filed
   correct(what, text)      -> {"ok", ...}       file text as the correction of a note (found as forget finds it)
+  links(key)               -> {...} or None     a note as filed, the correction it got and the note it corrects
   summarize(turns)                              end of a conversation: keep its durable facts
   warm(), refresh(), last_written
 
@@ -20,7 +21,10 @@ same id can name another note in another version.
 
 A correction is a note of its own, linked to the note it corrects (corrections: old id and time ->
 new id and time). The original is kept as it was; recall returns the newest correction in its
-place, whichever of the two matched, and never the original while its correction exists.
+place, whichever of the two matched, and never the original while its correction exists. The link
+reads both ways (links): from the original to the correction that replaced it, and from the
+correction back to the note it corrects, each with its text exactly as filed and its time, so what
+was known before a correction stays citable.
 
 Every remember, forget, recall and search is written to the audit log with the text
 hashed and truncated, never in full. Protected safety code (guard.py).
@@ -445,6 +449,28 @@ class LocalMemory:
         from . import events
         events.emit("memory.file", space="vector", category=kind)
         return {"ok": True, "corrected": old[:120], "now": text[:120]}
+
+    def links(self, key):
+        """The note `key` (id, created) as filed, and its links both ways: `corrected_by`, the
+        correction that replaced it, and `corrects`, the notes it is the correction of, each
+        {"id", "created", "content"}. None when there is no such note."""
+        nid, created = key
+        with self._op() as db, _snapshot(db):
+            row = db.execute("SELECT content, kind FROM notes WHERE id = ? AND created IS ?", (nid, created)).fetchone()
+            if not row:
+                return None
+
+            def note(i, c):
+                got = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", (i, c)).fetchone()
+                return {"id": i, "created": c, "content": got[0]} if got else None
+
+            fwd = db.execute("SELECT new_id, new_created FROM corrections WHERE old_id = ? AND old_created IS ?",
+                             (nid, created)).fetchone()
+            back = db.execute("SELECT old_id, old_created FROM corrections WHERE new_id = ? AND new_created IS ? "
+                              "ORDER BY old_created", (nid, created)).fetchall()
+            return {"id": nid, "created": created, "content": row[0], "kind": row[1],
+                    "corrected_by": note(*fwd) if fwd else None,
+                    "corrects": [n for n in (note(*b) for b in back) if n]}
 
     def warm(self):
         def go():

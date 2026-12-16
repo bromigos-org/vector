@@ -108,6 +108,20 @@ con.close()
 ok(kinds.get(ORIGINAL) == "plan" and kinds.get(CORRECTION) == "plan",
    "the original is kept as it was, and the correction is filed under its kind", str(kinds))
 
+# ---------------------------------------------------------------- the link, both ways (vector#34)
+con = sqlite3.connect(memory.DB)
+orig_key = con.execute("SELECT id, created FROM notes WHERE content = ?", (ORIGINAL,)).fetchone()
+con.close()
+fixed_key = m.last_written[0]
+was, now = m.links(tuple(orig_key)), m.links(fixed_key)
+ok(was is not None and was["content"].encode() == ORIGINAL.encode() and was["kind"] == "plan",
+   "the original's quote is kept byte for byte", str(was))
+ok(was["corrected_by"] is not None and (was["corrected_by"]["id"], was["corrected_by"]["created"]) == tuple(fixed_key)
+   and was["corrected_by"]["content"] == CORRECTION, "the original links to its correction", str(was))
+ok([(c["id"], c["created"], c["content"]) for c in now["corrects"]] == [(orig_key[0], orig_key[1], ORIGINAL)]
+   and now["corrected_by"] is None, "the correction links back to the original", str(now))
+ok(m.links((10 ** 9, 0.0)) is None, "a note that isn't there has no links")
+
 # ---------------------------------------------------------------- by description, and nothing to correct
 r = m.correct("nothing like this was ever filed zzz", "Whatever it was is wrong")
 ok(r.get("ok") is False, "correcting what isn't there files nothing", str(r))
