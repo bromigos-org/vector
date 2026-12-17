@@ -2,9 +2,13 @@
 
 Explained alerts
   Every 60 s he reads the lab's firing alerts (Prometheus /api/v1/alerts: names, labels,
-  annotations). For alerts that newly fire he writes one or two lines on what matters (what
-  is wrong, where, how bad) and delivers it through the live layer's codec channel (the
-  LAB call, in his voice), which keeps its own gap, hourly cap and dedupe. The live layer's
+  annotations). Alerts that newly fire wait for one explanation of the whole burst: at most
+  one every ALERT_CALL_GAP (5 minutes), and never again for an alert he explained in the last
+  EXPLAINED_FOR (6 hours), so one that flaps is not explained each time it fires. He writes
+  one or two lines on what matters (what is wrong, where, how bad) and delivers it through
+  the live layer's codec channel (the LAB call, in his voice), which keeps its own gap,
+  hourly cap and dedupe. Until 2026-12-17 every new alert of every minute was a call of
+  the lab's model, a few hundred a day when the lab was noisy. The live layer's
   raw "alerts firing went up, now N" call stands down while he is running. Resolved
   alerts are noted quietly in the transcript.
 
@@ -34,6 +38,8 @@ HOME = os.path.expanduser("~")
 STATE = os.path.join(HOME, ".local/state/bromigos/vector-briefing.json")
 LIVE = __import__("holo.paths", fromlist=["command"]).command("bromigos-live", ".config/bromigos-live/bin/bromigos-live")
 ALERT_EVERY = 60
+ALERT_CALL_GAP = 300          # one explanation of a burst at most this often
+EXPLAINED_FOR = 6 * 3600      # an alert explained once is not explained again for this long
 CI_REPOS = ()          # GitHub repos whose failed CI a brief reports: the plugins' (plugins.briefing repos)
 BRIEF_GAP = 3600
 LOCK_MIN = 600
@@ -120,7 +126,7 @@ def firing():
     return out
 
 
-def _compose(system, facts, max_tokens=180):
+def _compose(system, facts, max_tokens=180, caller="vector-briefing"):
     """A short line in VECTOR's voice from facts (the lab's model; plain text, no markers)."""
     import ssl
     import urllib.request
@@ -130,6 +136,7 @@ def _compose(system, facts, max_tokens=180):
     ca = os.path.join(HOME, ".config/homelab/homelab-ca.crt")
     ctx = ssl.create_default_context(cafile=ca) if os.path.exists(ca) else ssl.create_default_context()
     body = {"model": llm.model(), "max_tokens": max_tokens, "temperature": 0.3, "chat_template_kwargs": {"enable_thinking": False},
+            "user": caller,                    # counted by caller at the lab's gateway, which keeps no prompt
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(facts, default=str)[:12000]}]}
     req = urllib.request.Request(BASE + "/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
@@ -184,7 +191,9 @@ class Briefing:
         """speak(text, voice) says it (and shows it); note(text) is transcript-only; locked() -> bool."""
         self.speak, self.note = speak, note
         self.locked = locked or (lambda: subprocess.run(["pgrep", "-x", "gtklock|hyprlock"], capture_output=True).returncode == 0)
-        self.seen = None              # alert keys already explained
+        self.seen = None              # alert keys firing at the last look
+        self.pending = {}             # new alerts waiting for the burst's one explanation
+        self.explained = {}           # alert key -> when it was last explained
         self.lock_t = None
         self.last_cursor, self.cursor_t = None, time.time()
         self.away_since = None
@@ -196,31 +205,44 @@ class Briefing:
     def _alerts(self):
         while True:
             try:
-                now = firing()
-                if self.seen is None:
-                    self.seen = set(now)         # alerts already firing at start: no call
-                new = {k: v for k, v in now.items() if k not in self.seen}
-                gone = self.seen - set(now)
-                self.seen = set(now)
-                if gone:
-                    self.note(f"Resolved in the lab: {', '.join(sorted({k.split('|')[0] for k in gone}))}.")
-                why = busy_reason() if new else None
-                if new and why and why != "asked to be quiet":
-                    _held(why, "Lab alerts: " + ", ".join(sorted({a["name"] for a in new.values()})) + " started firing.")
-                if new and not why:
-                    facts = {"new": list(new.values()), "still_firing_total": len(now)}
-                    try:
-                        text = _compose(alert_style(), facts, 120)
-                    except Exception:
-                        a = sorted(new.values(), key=lambda x: x.get("severity") != "critical")[0]
-                        text = f"{a['name']} is firing{' in ' + a['where'] if a['where'] else ''}: {a['summary'] or 'no summary'}."
-                    self._deliver_alert(text)
-                    st = _load()
-                    st["last_alert_call"] = time.time()
-                    _save(st)
+                self._alerts_once()
             except Exception as e:
                 print("briefing: alerts:", type(e).__name__, str(e)[:120], flush=True)
             time.sleep(ALERT_EVERY)
+
+    def _alerts_once(self):
+        """One look at the firing alerts: a burst's one explanation when its turn has come."""
+        now = firing()
+        if self.seen is None:
+            self.seen = set(now)         # alerts already firing at start: no call
+        t = time.time()
+        fresh = {k: v for k, v in now.items() if k not in self.seen}
+        gone = self.seen - set(now)
+        self.seen = set(now)
+        if gone:
+            self.note(f"Resolved in the lab: {', '.join(sorted({k.split('|')[0] for k in gone}))}.")
+        self.explained = {k: at for k, at in self.explained.items() if t - at < EXPLAINED_FOR}
+        self.pending.update({k: v for k, v in fresh.items() if k not in self.explained})
+        self.pending = {k: v for k, v in self.pending.items() if k in now}     # resolved before its turn: nothing to say
+        new = self.pending if self.pending and t - _load().get("last_alert_call", 0) >= ALERT_CALL_GAP else {}
+        why = busy_reason() if new else None
+        if new and why and why != "asked to be quiet":
+            _held(why, "Lab alerts: " + ", ".join(sorted({a["name"] for a in new.values()})) + " started firing.")
+        if new and not why:
+            facts = {"new": list(new.values()), "still_firing_total": len(now)}
+            try:
+                text = _compose(alert_style(), facts, 120, "vector-alerts")
+            except Exception:
+                a = sorted(new.values(), key=lambda x: x.get("severity") != "critical")[0]
+                text = f"{a['name']} is firing{' in ' + a['where'] if a['where'] else ''}: {a['summary'] or 'no summary'}."
+            self._deliver_alert(text)
+            st = _load()
+            st["last_alert_call"] = time.time()
+            _save(st)
+        if new:
+            # Told, held or kept quiet: either way this burst is done with.
+            self.explained.update({k: t for k in new})
+            self.pending = {}
 
     def _deliver_alert(self, text):
         """Through the live layer's codec channel (its gap, cap and dedupe); else in his own voice."""

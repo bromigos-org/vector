@@ -155,7 +155,7 @@ def ssl_ctx():
 def embed(texts, timeout=5.0, ctx=None):
     """Unit embeddings for texts from the model endpoint (llm.py)."""
     req = urllib.request.Request(llm.url("/embeddings"),
-                                 data=json.dumps({"model": llm.embed_model(), "input": texts}).encode(),
+                                 data=json.dumps({"model": llm.embed_model(), "input": texts, "user": "vector-memory"}).encode(),
                                  headers={"Authorization": "Bearer " + llm.key(), "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout, context=ctx or ssl_ctx()) as r:
         data = json.load(r)["data"]
@@ -509,7 +509,7 @@ class LocalMemory:
         if len([m for m in msgs if m["role"] == "user"]) < 2:
             return None
         talk = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in msgs)
-        body = {"model": llm.model(), "max_tokens": 200, "temperature": 0.1,
+        body = {"model": llm.model(), "max_tokens": 200, "temperature": 0.1, "user": "vector-memory",
                 "chat_template_kwargs": {"enable_thinking": False},
                 "messages": [{"role": "system", "content": "From this conversation, list up to three durable facts worth "
                               "remembering about the user (preferences, plans, people, their setup), one short sentence "

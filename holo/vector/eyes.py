@@ -162,7 +162,7 @@ def _ask(jpeg, prompt, max_tokens=500):
     cf = _conf()
     key = llm.key()
     ctx = ssl.create_default_context(cafile=CA) if os.path.exists(CA) else ssl.create_default_context()
-    body = {"model": cf["model"], "max_tokens": max_tokens, "temperature": 0.1, "no-log": True,   # LiteLLM: don't log this one
+    body = {"model": cf["model"], "max_tokens": max_tokens, "temperature": 0.1, "user": "vector-eyes",   # counted by caller; the lab's gateway keeps no prompt
             "chat_template_kwargs": {"enable_thinking": False},
             "messages": [{"role": "user", "content": [
                 {"type": "text", "text": prompt},

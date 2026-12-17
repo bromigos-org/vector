@@ -225,7 +225,7 @@ class Brain:
         key = llm.key()
         body = {"model": model, "messages": self._messages(), "tools": tools.schemas(), "tool_choice": "auto",
                 "stream": True, "temperature": 0.7, "max_tokens": 900,
-                "chat_template_kwargs": {"enable_thinking": False}}
+                "chat_template_kwargs": {"enable_thinking": False}, "user": "vector-brain"}
         req = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST",
                                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         content = ""
