@@ -274,6 +274,7 @@ The local store keeps versions, so a clean-up can be undone in one step:
 bromigos-holo memory consolidate   # tidy it into a new version, and use that version
 bromigos-holo memory versions      # every version, its notes, and the one in force (*)
 bromigos-holo memory use 1         # switch back: undo the consolidation
+bromigos-holo memory corrections   # the nightly view: what was corrected in the last day
 ```
 
 - Consolidating merges notes that say the same thing, ignoring case and spacing. It keeps
@@ -282,6 +283,9 @@ bromigos-holo memory use 1         # switch back: undo the consolidation
 - A running VECTOR follows a switch without a restart. Notes filed after a switch go to
   the version in force, so switching away later leaves them in that version.
 - Old versions are kept until you delete their files.
+- `memory corrections` lists each note corrected in the last 24 hours (or the hours you
+  give it, as in `memory corrections 72`): when, its kind, the note as first filed
+  (`was:`) and the correction that replaced it (`now:`).
 
 A plugin can bring another store. bromigos-homelab, for example, brings Gnosis, a memory
 service on your homelab. `[memory] backend` picks the store:

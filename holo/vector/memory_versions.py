@@ -3,6 +3,7 @@
   bromigos-holo memory consolidate   tidy the current version into a new one, and use it
   bromigos-holo memory versions      every version, its notes, and which one is in force
   bromigos-holo memory use N         switch to version N (undo a consolidation: use the one before)
+  bromigos-holo memory corrections [HOURS]   the nightly view: what was corrected in the last day (or HOURS)
 
 Version 1 is the store as it always was (~/.local/share/bromigos/vector-memory.sqlite); version
 N > 1 is vector-memory.vN.sqlite beside it. The number in force is in vector-memory.current (no
@@ -25,7 +26,9 @@ store or move the pointer. A store left with a hot journal (a crash mid-write) i
 journal, under the fence, and recovered on the private copy: the source and its journal are never
 touched, and no reader can recover it while the copy is taken.
 """
+import math
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -224,7 +227,30 @@ def snapshot(dst, base=None):
     return True
 
 
-USAGE = "bromigos-holo memory versions|consolidate|use N"
+USAGE = "bromigos-holo memory versions|consolidate|use N|corrections [HOURS]"
+
+
+def _hours(arg):
+    """HOURS as given on the command line: plain ASCII digits with an optional fraction, more than 0
+    and finite. None for anything else (a superscript, another script's digits, nan, inf, a sign)."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", arg):
+        return None
+    hours = float(arg)
+    return hours if math.isfinite(hours) and hours > 0 else None
+
+
+def corrections(hours=24):
+    """The nightly view as text: each correction of the last `hours`, its time and kind, the original
+    quote as filed and the correction (memory.LocalMemory.corrections)."""
+    got = memory.LocalMemory().corrections(hours=hours)
+    if not got:
+        return [f"no memories corrected in the last {hours:g} hours"]
+    out = []
+    for c in got:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(c["correction"]["created"]))
+        out += [f"{when}  {c['kind'] or 'note'}", f"  was: {c['original']['content']}",
+                f"  now: {c['correction']['content']}"]
+    return out
 
 
 def main(argv):
@@ -247,6 +273,11 @@ def main(argv):
             return 1
         print(f"memory version {r['to']} in force (was {r['from']})")
         return 0
+    if verb == "corrections" and len(argv) <= 2:
+        hours = _hours(argv[1]) if len(argv) == 2 else 24
+        if hours is not None:
+            print("\n".join(corrections(hours)))
+            return 0
     print(USAGE, file=sys.stderr)
     return 2
 
