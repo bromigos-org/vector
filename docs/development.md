@@ -91,6 +91,11 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-speech-text.py` | The local voice's number normaliser: the five test lines, quantities spelled out, versions, addresses and ids left as written (CI and the package build run it) |
 | `test-local-voice.py` | The local voice with everything faked: game signs, the setting, pinned models, the worker's life (started on speech, gone for a game, back after it, idle exit) and the voice server's order (CI runs it) |
 
+When a local memory is corrected, VECTOR keeps the original quote exactly as filed and
+stores the correction as a separate note. `LocalMemory.links()` lets you read either note as filed.
+The original points to its correction via `corrected_by`, and the correction points back to the original via `corrects`.
+[`tools/test-memory.py`](../tools/test-memory.py) checks the exact quote and both links.
+
 **This one reads your own machine and network.** It changes nothing of yours. It passes only
 on a machine with a `~/.dotfiles` repository, an SSH key GitHub knows and a cluster to reach.
 
