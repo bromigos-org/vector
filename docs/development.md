@@ -75,7 +75,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-browser.py` | His browser's limits, headless, on a local test server |
 | `test-memory-versions.py` | His local memory's versions: consolidate makes a new version, switching back restores the old one exactly, a hot journal recovered only on a private copy, and the version fence with a write and an open reader overlapping |
 | `test-memory.py` | His local memory's corrections: a note corrected once is recalled as its correction, by the original's words, and the original is left out (full text, embeddings and after a consolidation, a correction only in case included; a forget mid-recall shows one answer, not both; no model called). (CI runs it) |
-| `test-memory-nightly.py` | His local memory's nightly view: two corrections made in the last day and one older, and exactly the two are listed, each with its original quote as filed and its correction, by `memory corrections` too (no model called) |
+| `test-memory-nightly.py` | His local memory's nightly view: two corrections made in the last day and one older, and exactly the two are listed, each with its original quote as filed and its correction, by `memory corrections` too, and the same two after a consolidation (no model called) |
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
 | `test-motion.py` | Reduced motion, without GL |

@@ -118,5 +118,13 @@ with contextlib.redirect_stdout(out):
     rc = memory_versions.main(["corrections", "72"])
 ok(rc == 0 and OLD_WAS in out.getvalue(), "memory corrections 72 lists the older correction too", out.getvalue())
 
+# A consolidation writes a new version (memory_versions.consolidate) and carries the correction links
+# to it; with nothing to merge, every note keeps its id and time, so the nightly view read from the new
+# version is the same two corrections, quoted the same way.
+ok(memory_versions.consolidate().get("ok") is True, "the store is consolidated into a new version")
+after = [(c["kind"], c["original"]["content"], c["correction"]["content"]) for c in m.corrections()]
+ok(after == [("plan", A_WAS, A_NOW), ("commitment", B_WAS, B_NOW)],
+   "after a consolidation the nightly view still lists exactly the two, each with its original quote", str(after))
+
 print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")
 sys.exit(1 if BAD[0] else 0)
