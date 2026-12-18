@@ -1,11 +1,11 @@
 {
  "console": {
-  "by": "media run",
-  "commit": "1c9caaec0b6033bf03188c6852e4b1a1a8bb9148",
+  "by": "locked by hand",
+  "commit": "2936b80223822cdf5ce96a71c5b40aab0ef37085",
   "files": 7,
-  "made": "2026-12-18T05:04Z",
+  "made": "2026-12-18T05:04:20Z",
   "outs": {
-   "docs/images/vector-console.webp": "b7017273f3d91dc5277794f89698be60d9a33901"
+   "docs/images/vector-console.webp": "69fdd0c37dc04686db8cb34bc85565a5054f7b73"
   },
   "sources": "ffe436d4fc2cb195dba9a1e0283245da5a4bf039427c64f8fc7410b87aa50137"
  },
