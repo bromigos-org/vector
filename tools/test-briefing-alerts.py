@@ -34,14 +34,16 @@ def main():
     briefing.STATE = os.path.join(tempfile.mkdtemp(), "briefing.json")
     briefing._load = lambda: dict(state)
     briefing._save = lambda st: state.update(st)
-    briefing.time.time = lambda: now[0]
     briefing.firing = lambda: dict(firing)
     briefing.busy_reason = lambda: None
+    # The prompt's own words come from the user's profile (persona), which a clean machine has none of: not what is tested here.
+    briefing.alert_style = lambda p=None: "the alert style"
     briefing._compose = lambda system, facts, max_tokens=180, caller="": asked.append((sorted(a["name"] for a in facts["new"]), caller)) or "said"
     b = briefing.Briefing.__new__(briefing.Briefing)
     b.speak, b.note = (lambda text, voice: said.append(text)), (lambda text: None)
     b._deliver_alert = lambda text: said.append(text)
     b.seen, b.pending, b.explained = None, {}, {}
+    b.clock = lambda: now[0]
 
     def look(minutes=1):
         b._alerts_once()

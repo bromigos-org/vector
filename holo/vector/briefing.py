@@ -190,6 +190,7 @@ class Briefing:
     def __init__(self, speak, note, locked=None):
         """speak(text, voice) says it (and shows it); note(text) is transcript-only; locked() -> bool."""
         self.speak, self.note = speak, note
+        self.clock = time.time        # the alerts' clock; a test sets its own
         self.locked = locked or (lambda: subprocess.run(["pgrep", "-x", "gtklock|hyprlock"], capture_output=True).returncode == 0)
         self.seen = None              # alert keys firing at the last look
         self.pending = {}             # new alerts waiting for the burst's one explanation
@@ -215,7 +216,7 @@ class Briefing:
         now = firing()
         if self.seen is None:
             self.seen = set(now)         # alerts already firing at start: no call
-        t = time.time()
+        t = self.clock()
         fresh = {k: v for k, v in now.items() if k not in self.seen}
         gone = self.seen - set(now)
         self.seen = set(now)
@@ -237,7 +238,7 @@ class Briefing:
                 text = f"{a['name']} is firing{' in ' + a['where'] if a['where'] else ''}: {a['summary'] or 'no summary'}."
             self._deliver_alert(text)
             st = _load()
-            st["last_alert_call"] = time.time()
+            st["last_alert_call"] = t
             _save(st)
         if new:
             # Told, held or kept quiet: either way this burst is done with.
