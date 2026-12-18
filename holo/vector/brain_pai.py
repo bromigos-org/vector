@@ -137,7 +137,7 @@ class PaiBrain:
         self.http = httpx.AsyncClient(verify=ctx, timeout=httpx.Timeout(connect=5.0, read=IDLE_GAP, write=10.0, pool=5.0))
         provider = OpenAIProvider(base_url=BASE, api_key=key, http_client=self.http)
         self.settings = OpenAIChatModelSettings(temperature=0.5, max_tokens=900,   # 0.5: steadier tool choice (evals)
-                                                extra_body={"chat_template_kwargs": {"enable_thinking": False}})
+                                                extra_body={"chat_template_kwargs": {"enable_thinking": False}, "user": "vector-brain"})
         voice, deep = lanes()
         mk = lambda names: FallbackModel(*[Guard(OpenAIChatModel(n, provider=provider), self) for n in names],  # noqa: E731
                                          fallback_on=(ModelAPIError,))
