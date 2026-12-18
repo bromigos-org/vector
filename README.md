@@ -106,6 +106,16 @@ icon on the bar shows what he's doing, and whether a reply is waiting for you. C
 to show or minimize him, middle-click to mute his voice, and right-click to change his
 voice.
 
+He also speaks up when homelab alerts start firing. When several start together, he gives
+one explanation for the whole burst rather than explaining each alert separately. He
+explains a burst at most once every five minutes. Alerts that start firing in between join
+the next one if they're still firing when its turn comes; one that resolves first isn't
+explained, and he notes quietly that it resolved. An alert he explained in the last
+six hours isn't explained again, so one that flaps doesn't repeat itself.
+This hides no alarm: grouping only changes how often he explains, not which alerts fire
+in your lab, and he reads you the full list when you ask
+([safety.md](docs/safety.md#speaking-up)).
+
 The same controls work from a terminal:
 
 ```bash
