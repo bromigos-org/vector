@@ -205,6 +205,19 @@ the LAN server runs as the user service `bromigos-vector-mcp`, `bromigos update`
 after the package upgrades, so the new code serves at once
 (`packaging/bromigos-vector/restart.toml`).
 
+## Lab model gateway
+
+Look for these names in the lab model gateway's per-caller usage counts. VECTOR
+sends each name in the request's `user` field.
+
+| Caller name | What the call does |
+|---|---|
+| `vector-brain` | Runs the chat model for VECTOR's brain |
+| `vector-memory` | Embeds memories for search or extracts facts from a conversation |
+| `vector-eyes` | Asks the vision model to interpret an image |
+| `vector-briefing` | Writes a briefing |
+| `vector-alerts` | Explains a burst of lab alerts |
+
 ## In a terminal, without the desktop (bromigOS Field Kit)
 
 bromigOS's Field Kit and bromigOS Server have no desktop, so the hologram and this package
