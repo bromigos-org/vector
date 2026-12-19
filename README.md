@@ -48,6 +48,9 @@ own from bromigOS's package repository:
 sudo pacman -S bromigos-vector
 ```
 
+When `bromigos update` upgrades VECTOR, it
+automatically restarts the LAN tool server and health exporter if they are running.
+
 On bromigOS's first run, `bromigos setup` asks where his brain runs and whether he
 speaks. Run either part again at any time:
 
