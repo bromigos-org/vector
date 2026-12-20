@@ -10,6 +10,15 @@ data he already holds: the status feed's rows (tools/fixtures/shift/feed.json, t
 `bromigos lab tasks --json` prints) and the session store's rows (tools/fixtures/shift/ghosts.json).
 Nothing is looked up for it: no gh, no command, no network connection (no broker GitHub route).
 A ticket with no pull request in that data gets none. Exit 1 on any failure.
+
+Before this change (vector#81) the event carried only ref, short and link. To see this test
+fail on that code, run it against the parent commit's shift.py in a scratch copy:
+
+    d=$(mktemp -d) && git archive e1a4342~1 | tar -x -C "$d" && cp tools/test-shift-show.py "$d/tools/" \
+        && python3 "$d/tools/test-shift-show.py"
+
+It prints FAIL for the state and PR link, for "no link is invented", for a session whose link is
+its pull request and for the missing pr_url helper, and exits 1.
 """
 import json
 import os
@@ -141,7 +150,9 @@ ok(evp.get("pr_url") == "https://github.com/my-org/app/pull/58" and evp.get("lan
 
 # a PR number in the feed with no repository to place it: no link is made up
 lone = dict(feed["rows"][0], repo="", url="", pr=44, cite="feed:app#41b", native="app#41b", short="app#41b")
-ok(shift.pr_url(lone) is None, "a PR number with no repository: no link", shift.pr_url(lone))
+pr_url = getattr(shift, "pr_url", None)          # before this change there was none: a FAIL line, not a crash
+ok(pr_url is not None and pr_url(lone) is None, "a PR number with no repository: no link",
+   pr_url(lone) if pr_url else "shift.pr_url does not exist")
 
 ok(not REACHED, "no GitHub or broker route was called", REACHED)
 
