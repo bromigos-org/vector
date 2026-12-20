@@ -14,6 +14,8 @@ Types and fields (schema agreed in holo/README.md, "Event feed"):
   argo.sync       app, action (sync|refresh|wait), sync, health, revision
   k8s.action      action (restart|scale|delete_pod|run_job), namespace, kind, name, replicas?, ok
   vault.op        op (list|put|copy), path, key?  (never a value)
+  shift.show      ref, short, link, lane, state, pr_url  (a ticket shown: its lane and state phrase
+                  and its pull request's URL or null, all from the shift's tracker data; shift.py)
 Readers tail the file and must ignore unknown types and fields.
 """
 import datetime as dt

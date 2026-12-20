@@ -73,6 +73,7 @@ LANES = ("needs_you", "proposed", "working", "waiting", "done")
 STUCK = re.compile(r"^(?:stuck|blocked|not merged)\b", re.I)
 _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 _GH_ISSUE = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})/(?:issues|pull)/(\d+)")
+_GH_PULL = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/pull/\d+")
 START_LABEL = "agent-ready"
 SWITCH_VAR = "AGENTS_ENABLED"
 
@@ -642,10 +643,24 @@ def _show(intent, rows):
     LAST["cited"] = r
     link = r.get("url") or ""
     from . import events
-    events.emit("shift.show", ref=r["cite"], short=r["short"], link=link)
+    events.emit("shift.show", ref=r["cite"], short=r["short"], link=link, lane=r.get("lane") or "",
+                state=r.get("phrase") or "", pr_url=pr_url(r))
     echo = f"Opening {r['short']} on your screen."
     return {"intent": "show_me", "cite": r["cite"], "done": True, "open": link or None, "echo": echo,
             "say": "Say exactly: " + echo}
+
+
+def pr_url(row):
+    """The pull request's link from the tracker data the row already holds, or None: the row's own
+    link when it is a pull request, else the status feed's PR number in the row's repository.
+    Nothing is looked up for it."""
+    url = str(row.get("url") or "")
+    if _GH_PULL.fullmatch(url):
+        return url
+    pr, repo = row.get("pr"), str(row.get("repo") or "")
+    if isinstance(pr, int) and not isinstance(pr, bool) and pr > 0 and _REPO.fullmatch(repo):
+        return f"https://github.com/{repo}/pull/{pr}"
+    return None
 
 
 def _stop_job(intent, rows, cfg):
