@@ -32,17 +32,21 @@ class DraftReviewTest(unittest.TestCase):
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 os.close(terminal)
                 terminal = None
-                self.assertTrue(select.select([proc.stderr], [], [], 5)[0],
-                                "review command produced neither a prompt nor an exit")
-                first_line = proc.stderr.readline()
-                review = first_line
-                if first_line.startswith(b"Original request: "):
-                    review += proc.stderr.readline()
-                    review += proc.stderr.readline()
-                    self.assertFalse(select.select([proc.stdout], [], [], 0)[0],
-                                     "approved output was available before confirmation")
-                    os.write(master, response)
-                output, rest = proc.communicate(timeout=5)
+                try:
+                    self.assertTrue(select.select([proc.stderr], [], [], 5)[0],
+                                    "review command produced neither a prompt nor an exit")
+                    first_line = proc.stderr.readline()
+                    review = first_line
+                    if first_line.startswith(b"Original request: "):
+                        review += proc.stderr.readline()
+                        review += proc.stderr.readline()
+                        self.assertFalse(select.select([proc.stdout], [], [], 0)[0],
+                                         "approved output was available before confirmation")
+                        os.write(master, response)
+                    output, rest = proc.communicate(timeout=5)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
             return proc.returncode, output, (review + rest).decode()
         finally:
             os.close(master)
@@ -53,13 +57,14 @@ class DraftReviewTest(unittest.TestCase):
         for draft in (PARAPHRASE, MULTIPART):
             with self.subTest(draft=draft):
                 status, output, review = self.review(draft, b"approve\n")
+                self.assertEqual(output, draft.encode(),
+                                 "the terminal did not release the revised draft after approval")
+                self.assertEqual(status, 0)
                 self.assertEqual(review.splitlines()[:2], [
                     "Original request: " + json.dumps(ORIGINAL),
                     "Proposed draft: " + json.dumps(draft),
                 ])
                 self.assertIn("Type approve", review.splitlines()[2])
-                self.assertEqual((status, output), (0, draft.encode()))
-        print("ok: reviews the full original and proposal")
 
     def test_decline_eof_and_other_input(self):
         for response in (b"no\n", b"\x04", b"approve everything\n", b"\n"):

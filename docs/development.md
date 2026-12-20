@@ -84,6 +84,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-launcher-unit.py` | His user service, `bromigos-vector.service`: the unit's settings, `systemd-analyze --user verify`, and the launcher's start, stop, restart and status through it, against a stand-in systemctl (CI and the package build run it) |
 | `test-privacy-guard.py` | The privacy guard's sops check (the package build runs it) |
 | `test-draft-scope.py` | Drafts keep to your words: the exact-match check, offline (CI runs it) |
+| `test-draft-review.py` | Draft review in a local terminal: full request and proposal, explicit approval, and no output on decline |
 | `test-claude.py` | Claude Code's records: read only, redacted, follow mode, on made-up transcripts (CI runs it) |
 | `test-attach.py` | Attachments: kinds, secrets refused, caps, images, the message for each brain, the socket's check and `ask --file` (CI runs it) |
 | `test-talk.py` | He speaks with his real voice: the portrait stream's `voice`, its fall back to a cadence, and the projector's speaking contacts, without GL (CI runs it) |
