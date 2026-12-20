@@ -531,7 +531,25 @@ a condition or a step done first. `holo/vector/scope.py` is a second check again
 - When no item is exactly your request, nothing is approved, and you keep your own words,
   never the unchecked draft.
 
-`tools/test-draft-scope.py` covers it offline.
+`tools/test-draft-scope.py` covers the automatic check offline.
+
+To review a paraphrase or a draft split across several items, open a terminal in
+the checkout and run this with two UTF-8 files:
+
+```sh
+python3 -m holo.vector.scope original.txt proposal.txt > approved.txt
+```
+
+When the automatic check finds a complete match, the command writes only that
+item. Otherwise, it shows the full original and the full proposal before asking
+for your decision. Compare the steps, conditions and prerequisites. Type
+`approve` and press Enter to keep the exact proposal you saw. Press Enter on
+its own to decline. The comparison uses quoted text so line breaks and other
+invisible characters stay visible. The command also quotes approved text when
+displaying it in a terminal. Redirect its output as shown to get the exact
+approved text. The command requires terminal input to confirm a proposal.
+A decline or missing confirmation leaves the output empty and returns exit
+status 1. The command runs offline.
 
 ## Claude Code's records
 
