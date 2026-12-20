@@ -149,6 +149,7 @@ secret values. Readers must ignore types and fields they don't know.
 | `argo.sync` | `app`, `action`, `sync`, `health`, `revision` |
 | `k8s.action` | `action`, `namespace`, `kind`, `name`, `replicas`, `ok` |
 | `vault.op` | `op`, `path`, `key` (never a value) |
+| `shift.show` | `ref`, `short`, `link`, `lane`, `state`, `pr_url` (the ticket's lane and state phrase, and its pull request's URL or `null`, from the shift's own tracker data) |
 | `browser.action` | What his browser did |
 | `voice.stt`, `voice.first_audio` | Speech timings |
 | `skill.load` | The skill he loaded |

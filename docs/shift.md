@@ -127,7 +127,12 @@ one session where you can see it, and changes nothing on the shift. VECTOR finds
 stop does (by its reference, by words from its title, or the one he last talked about; one short
 question when it can't tell), says "Opening GS-12 on your screen.", and writes a `shift.show` event
 with the session's reference and link: the desktop and BRODEC follow that event to the nearest
-screen, and the answer carries the session's own link for a screen that doesn't. It works while
+screen, and the answer carries the session's own link for a screen that doesn't. The event also
+carries the ticket's current state (`lane`, such as `needs_you`, and `state`, its phrase, such as
+"Stuck · 3 fix rounds…") and its pull request's link (`pr_url`), taken from the row he already
+read: the session's own link when it is a pull request, else the status feed's PR number in the
+ticket's repository. Nothing is looked up on GitHub for it, and with no pull request in that data
+`pr_url` is `null`. It works while
 VECTOR is switched off, because it only reads. A question ("show me what's stuck") stays a status
 question, and nothing that is not a session is shown.
 
