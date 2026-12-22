@@ -9,6 +9,38 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
+## [0.1.10] - 2026-12-21
+<!-- release: 0.1.10-rc1 -->
+
+Release candidate v0.1.10-rc1.
+
+Since v0.1.9. Released with bromigOS 0.1.10 (its notes: bromigOS's manual, What's new).
+
+### Added
+
+- VECTOR starts at login and comes back after a crash (bromigos-vector.service) (#60) ([f760fdf](https://github.com/bromigos-org/vector/commit/f760fdf7e61e5131c3a8ef4d5f925ebc78dfe421))
+- Memory corrections, a nightly view of the memories corrected in the last day (#35) (#67) ([db1cd3a](https://github.com/bromigos-org/vector/commit/db1cd3afc1638e20e75d1bd3ffe8257a10b1faa5))
+
+### Docs
+
+- docs: explain how memory corrections preserve original quotes (#69) ([a6663fb](https://github.com/bromigos-org/vector/commit/a6663fb1f581637867728db08c1ed3fc66194e40))
+
+### Other
+
+- Keep VECTOR's draft check to the owner's exact request (#59) ([558f2f3](https://github.com/bromigos-org/vector/commit/558f2f3f1c85535447fbb27182690818d2d5dd39))
+- Recall the correction in place of a note corrected once (#61) (#62) ([9535d8c](https://github.com/bromigos-org/vector/commit/9535d8c90d00ebcd44239bbf272cec7d6a6d2d56))
+- CI: run the memory corrections and draft scope tests offline (BROMI-426, BROMI-2674) (#63) ([1555031](https://github.com/bromigos-org/vector/commit/15550313a98c2b979b485fdfc7c293afa166d9f5))
+- Keep a corrected memory's original quote, linked both ways (#34) (#64) ([e4d5308](https://github.com/bromigos-org/vector/commit/e4d53088031fa14dbbd47cd114fa689ad9c42481))
+- Shift: "show me GS-12" opens one session on a screen, and changes nothing (BROMI-989) (#65) ([c4d6303](https://github.com/bromigos-org/vector/commit/c4d6303a3087a362fcf649dbe3381ca20b46da54))
+- CI: Arch from GHCR, not Docker Hub; a check that every CI image pulls (#66) ([d473337](https://github.com/bromigos-org/vector/commit/d473337350c1fbe49f64aa307ac307089fce0eff))
+- VECTOR explains a burst of lab alarms once, and names himself at the gateway (#72) ([fdfde96](https://github.com/bromigos-org/vector/commit/fdfde96cdcd1d8db7dd4a7e9190bd7f794f4fb82))
+- media: the console picture is fresh again, checked against a new render of the current code (#74) ([4d34f88](https://github.com/bromigos-org/vector/commit/4d34f88263192b4440192fa9ce0d761b1e2f02a5))
+- README: explain that VECTOR gives a burst of lab alarms one explanation (#76) ([800c9f6](https://github.com/bromigos-org/vector/commit/800c9f6686afcef0987bccd055dcfd1fb737842d))
+- README: give each diagram a caption that asks and answers one question (#78) ([cc30681](https://github.com/bromigos-org/vector/commit/cc306817481419a1ad830966077a08807655590c))
+- Document automatic VECTOR service restarts after upgrades (#82) ([b561c01](https://github.com/bromigos-org/vector/commit/b561c01107321d3dd7f1f7d5cd19846e3eb05a2d))
+- Explain how VECTOR identifies itself at the model gateway (#84) ([a7d1ea8](https://github.com/bromigos-org/vector/commit/a7d1ea87a4db11f9455b77d0505cece0da0732fb))
+- Show me a ticket: the event feed carries its state and its pull request's link (#86) ([a11c5c0](https://github.com/bromigos-org/vector/commit/a11c5c04df2eb63ef46c2ff4ec3a693b605cd891))
+
 ## [0.1.9] - 2026-12-14
 <!-- release: 0.1.9 -->
 

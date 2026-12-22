@@ -149,6 +149,7 @@ secret values. Readers must ignore types and fields they don't know.
 | `argo.sync` | `app`, `action`, `sync`, `health`, `revision` |
 | `k8s.action` | `action`, `namespace`, `kind`, `name`, `replicas`, `ok` |
 | `vault.op` | `op`, `path`, `key` (never a value) |
+| `shift.show` | `ref`, `short`, `link`, `lane`, `state`, `pr_url` (the ticket's lane and state phrase, and its pull request's URL or `null`, from the shift's own tracker data) |
 | `browser.action` | What his browser did |
 | `voice.stt`, `voice.first_audio` | Speech timings |
 | `skill.load` | The skill he loaded |
@@ -204,6 +205,19 @@ The module's docstring lists its settings. The package doesn't start either serv
 the LAN server runs as the user service `bromigos-vector-mcp`, `bromigos update` restarts it
 after the package upgrades, so the new code serves at once
 (`packaging/bromigos-vector/restart.toml`).
+
+## Lab model gateway
+
+Look for these names in the lab model gateway's per-caller usage counts. VECTOR
+sends each name in the request's `user` field.
+
+| Caller name | What the call does |
+|---|---|
+| `vector-brain` | Runs the chat model for VECTOR's brain |
+| `vector-memory` | Embeds memories for search or extracts facts from a conversation |
+| `vector-eyes` | Asks the vision model to interpret an image |
+| `vector-briefing` | Writes a briefing |
+| `vector-alerts` | Explains a burst of lab alerts |
 
 ## In a terminal, without the desktop (bromigOS Field Kit)
 
