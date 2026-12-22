@@ -531,7 +531,9 @@ a condition or a step done first. `holo/vector/scope.py` is a second check again
 - When no item is exactly your request, nothing is approved, and you keep your own words,
   never the unchecked draft.
 
-`tools/test-draft-scope.py` covers it offline.
+`tools/test-draft-scope.py` covers it offline. It has no item limit: it reads a draft to its
+last line, however long, and `tools/test-draft-scope-limit.py` checks that at lengths from
+one line to 20,000.
 
 ## Claude Code's records
 
@@ -696,6 +698,7 @@ All of these are under `~/.local/state/bromigos/`.
 | `tools/test-create.py` | Free creation never reaching a paid provider |
 | `tools/test-devflow.py` | His clones, his account, and the merge tool's refusals, in a throwaway home |
 | `tools/test-draft-scope.py` | Drafts keep to your words: only the item that is exactly your request approved, extra items dropped, nothing approved when a step is left out |
+| `tools/test-draft-scope-limit.py` | No item limit: a draft is read to its last line, and an item appended after it is dropped, at lengths up to 20,000 lines |
 | `tools/test-claude.py` | Claude Code's records: read only, the allowlist, the redactor against every token shape, follow mode, what the phone gets |
 
 [development.md](development.md#tests) says how to run them, and which ones act for real.
