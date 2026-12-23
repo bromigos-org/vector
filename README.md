@@ -197,24 +197,30 @@ vision_model = "qwen2.5vl:7b"
 Three diagrams, each drawn from a text file in [docs/diagrams/](docs/diagrams/). To
 change one, edit its `.mmd` file and run `docs/diagrams/render.sh`.
 
-- [VECTOR at a glance](docs/diagrams/system-map.svg)
-  ([source](docs/diagrams/system-map.mmd)). **What can VECTOR touch?** His tools sit
-  behind the gate, which logs every call: read tools, desktop tools, and a terminal that
-  runs in a sandbox. His brain reaches his memory and notes, and the shift, directly, not
-  through the gate.
-- [One spoken turn](docs/diagrams/voice-path.svg)
-  ([source](docs/diagrams/voice-path.mmd)). **What happens when you speak to him?**
-  Hearing turns your voice into text, his brain writes the reply, and the first voice that
-  works speaks it: local voice if it's on and no game is running, then your lab's voice
-  service, then Qwen3-TTS on this GPU, then Kokoro on the CPU. The emergency switch stops
-  his speech and the turn at once.
-- [How a tool call is checked](docs/diagrams/safety-gate.svg)
-  ([source](docs/diagrams/safety-gate.mmd)). **Where is a tool call checked?** At the
-  gate, before it runs: a tool not in the allowlist, or not set up here, is refused. A
-  terminal call is checked a second time and then runs in the sandbox. A refusal ends his
-  tools for that turn, and he says what was blocked.
-
 ![VECTOR at a glance](docs/diagrams/system-map.svg)
+
+*Fig. 1. VECTOR at a glance: what he can touch, and what checks it.* ([source](docs/diagrams/system-map.mmd))
+
+His tools sit behind the gate, which logs every call: read tools, desktop tools, and a
+terminal that runs in a sandbox. His brain reaches his memory and notes, and the shift,
+directly, not through the gate.
+
+![One spoken turn](docs/diagrams/voice-path.svg)
+
+*Fig. 2. One spoken turn: from your voice to his.* ([source](docs/diagrams/voice-path.mmd))
+
+Hearing turns your voice into text, his brain writes the reply, and the first voice that
+works speaks it: local voice if it's on and no game is running, then your lab's voice
+service, then Qwen3-TTS on this GPU, then Kokoro on the CPU. The emergency switch stops
+his speech and the turn at once.
+
+![How a tool call is checked](docs/diagrams/safety-gate.svg)
+
+*Fig. 3. How a tool call is checked: at the gate, before it runs.* ([source](docs/diagrams/safety-gate.mmd))
+
+At the gate, a tool not in the allowlist, or not set up here, is refused.
+A terminal call is checked a second time and then runs in the sandbox. A refusal ends his
+tools for that turn, and he says what was blocked.
 
 ## Documentation
 
