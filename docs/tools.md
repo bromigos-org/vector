@@ -207,6 +207,48 @@ follow mode stay on the desktop.
 Cloud sessions (claude.ai/code) aren't stored on this machine, so he doesn't see them.
 [safety.md](safety.md#claude-codes-records) has the limits.
 
+### Rules with no company copy
+
+When you give the coordinator a rule, Claude Code files it in its memory, which VECTOR's
+brain in the lab and the lead never read. The company-copy check finds every rule there that
+has no copy in the company's rules file yet, and flags each one a day after it was added:
+
+```bash
+python3 -m holo.vector.rulecopy --rules path/to/company-rules.yml
+```
+
+```text
+OVERDUE  ~/work/cite-the-decision.md: no company copy after 40.0 h (over 24 h): Quote the decision record's id ...
+waiting  ~/work/fresh-rule.md: no company copy yet (2.0 h old)
+copied   ~/work/no-force-push.md: company-rules.yml CR-1 (names it)
+1 rule in the coordinator's memory with no company copy after 24 h; 1 waiting, 1 copied
+```
+
+It exits 1 when a rule is overdue, 0 when none is, and 2 when it can't tell (no rules file,
+a file it can't read, no Claude Code memory here), so a timer or a hook can act on it.
+
+**For power users.** What counts:
+
+- **A rule** is a memory note whose front matter says `type: feedback` (at the top or under
+  `metadata:`). User, project and reference notes are never read past their front matter.
+- **Personal and private notes stay out:** a feedback note with `scope: personal`,
+  `scope: private`, `personal: true` or `private: true` is skipped.
+- **A copy** is a company entry that names the note (its `name:` or file name, anywhere in
+  the entry, such as `memory: no-force-push`), or carries at least 60% of the words of the
+  note's description. Naming it is the sure way.
+- **Added** is the note's `created:` (a date or a time), else the file's modification time.
+
+| Option | What it does |
+|---|---|
+| `--rules FILE` | The company's rules file (YAML: a list of entries, or lists of them under any key). Repeat it for several. Default: the paths in `VECTOR_COMPANY_RULES` |
+| `--project NAME` | Only that Claude Code project's memory |
+| `--hours N` | How long a rule may wait for its copy (24) |
+| `--json` | The report as JSON |
+
+It names a note by its file and its one-line description, redacted, and never prints a
+note's body. It opens memory files only through the same allowlist as the Claude tools, and
+writes nothing.
+
 ## Your homelab
 
 bromigos-homelab, bromigOS's homelab package, brings read tools once `homelab.toml`
