@@ -59,3 +59,48 @@ def check(words, draft):
     out.update(approved=found[match], kept=[found[match]],
                removed=[t for i, t in enumerate(found) if i != match])
     return out
+
+def main():
+    """Review two UTF-8 text files at the terminal and print only the approved text."""
+    import argparse
+    import json
+    from pathlib import Path
+    import sys
+
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("original", type=Path, help="file containing the complete owner request")
+    parser.add_argument("draft", type=Path, help="file containing the proposed draft")
+    args = parser.parse_args()
+    try:
+        original = args.original.read_bytes().decode("utf-8")
+        draft = args.draft.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        parser.error(str(exc))
+
+    result = check(original, draft)
+    approved = result["approved"]
+    if approved is None:
+        if not original.strip() or not result["removed"]:
+            print(result["note"], file=sys.stderr)
+            return 1
+        if not sys.stdin.isatty():
+            print("Draft confirmation requires terminal input.", file=sys.stderr)
+            return 1
+        # Escape embedded control characters so the draft cannot modify the review display.
+        print(f"Original request: {json.dumps(original)}", file=sys.stderr)
+        print(f"Proposed draft: {json.dumps(draft)}", file=sys.stderr)
+        print("Type approve to keep this exact draft, or press Enter to decline.",
+              file=sys.stderr, flush=True)
+        if sys.stdin.readline() != "approve\n":
+            return 1
+        approved = draft
+
+    if sys.stdout.isatty():
+        print(json.dumps(approved))
+    else:
+        sys.stdout.buffer.write(approved.encode("utf-8"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
