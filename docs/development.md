@@ -79,6 +79,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
 | `test-shift-lead-async.py` | Queued work for a lead that takes 3 seconds: the acknowledgment within 1 second, the lead's outcome later (ledger, spoken, next turn), sent once, a lead that never answers said as no answer (a local stand-in lead, nothing reaches a lab; the package build runs it) |
+| `test-shift-file.py` | "File a ticket for …": the `file_item` intent (refusals, one question, other sessions' words file nothing), handed to a stand-in lead once as a tracker item, recorded and said as filed (nothing reaches a lab; the package build runs it) |
 | `test-shift-show.py` | "Show me app#41" writes a `shift.show` event with the ticket's state and its pull request's link from the tracker data he already read, and calls nothing on GitHub or the broker |
 | `test-motion.py` | Reduced motion, without GL |
 | `test-launcher-entries.py` | The app launcher entries (the package build runs it) |

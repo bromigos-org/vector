@@ -57,6 +57,7 @@ becomes one intent, and each intent has one path:
 | Intent | You might say | What happens | His echo |
 |---|---|---|---|
 | Queue new work | "Queue a fix for the parser crash", "Have the ghosts fix the footer links" | Your words go to the company's lead (below) | "Handed to the Example lead to start: …" |
+| File a ticket | "File a ticket for the footer links overlapping on mobile", "Log a bug about the clock drifting", "Put the wallpaper idea on the backlog" | Your words go to the company's lead as a tracker item to file (below). Nothing starts by it | "Filed with the Example lead as a tracker item; it waits in the intake for your label." |
 | Queue a note | "After this, also update the docs" | Where the job's session says notes go. A fleet run takes none mid-run, so he offers a stop | "A fleet run takes no steer mid-run. Stop app#57 instead?" |
 | Steer | "Steer GS-214 to keep the old logo" | Where the session says steering goes. BRODEC jobs take notes in BRODEC | "GS-216: Send it a note in BRODEC." |
 | Pause | "Pause the CSV export job" | The same. A fleet run can't pause mid-step, so he offers a stop | "A fleet run can't pause mid-step. Stop GS-214 instead?" |
@@ -117,6 +118,14 @@ For power users: the turn waits `ACK_S` (0.8 s) in `holo/vector/shift.py`; the c
 runs on its own thread. A late answer is written to the ledger as an `intake_result` entry under
 the request's `ref`, and goes out through the briefing's speaker. The next `shift_act` result
 carries it once, as `lead_answers`.
+
+**Filing a ticket** uses the same contract. The `text` is "File a tracker item: " and your words
+for it, so the lead files an item instead of starting work. As your desk's words are
+`owner_desktop`, the item waits in the tracker's intake for your label. A bare "file a ticket"
+gets one question ("What should the ticket say?"), and your answer is filed. The same words
+filed twice within ten minutes are sent once, as with work. A queue of the same words is a
+separate request. The ledger marks each filing with `"intent": "file_item"`, and "What did I ask
+for?" names which of your requests were filings.
 
 For every request he keeps:
 
@@ -214,3 +223,5 @@ copy's age, never answered), the terminal's rule and that these files carry noth
 checks that the acknowledgment comes back within a second, that the final result arrives later
 (in the ledger, spoken, and on the next turn), that nothing is sent twice meanwhile, and that a
 lead that never answers is reported as no answer.
+`tools/test-shift-file.py` covers filing a ticket: the `file_item` intent, its refusals and its one
+question, and the filing handed to a stand-in lead once, recorded and said as a filed tracker item.
