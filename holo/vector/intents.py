@@ -5,6 +5,8 @@ it are read here, by fixed rules, into one intent each:
 
   status        what the ghosts are doing, what's stuck, what needs him (ask: doing|stuck|needs_me|all)
   queue         new work for the lead, or a note for a running job after its current step
+  file_item     a tracker item to file ("file a ticket for ...", "log a bug ...", "put ... on the backlog"),
+                through the lead, which files it; nothing starts by it
   steer         a new direction for a running job, at its next safe step
   pause         hold a job before its next write
   stop_job      stop one job
@@ -27,7 +29,8 @@ Nothing here does anything: classify() and answer() only read words. shift.py ac
 import re
 from dataclasses import dataclass, field
 
-KINDS = ("status", "queue", "steer", "pause", "stop_job", "stop_company", "vector_off", "did_you_call", "show_me", "clarify",
+KINDS = ("status", "queue", "file_item", "steer", "pause", "stop_job", "stop_company", "vector_off", "did_you_call",
+         "show_me", "clarify",
          "refuse", "answer", "info", "none")
 OWNER = "owner"                    # the only provenance whose words can change the shift
 
@@ -98,12 +101,19 @@ _OFF = re.compile(r"^vector,?\s+(?:off|power\s+off|shut\s*down)\b|\b(?:switch|tu
                   r"you)\s+(?:off|down)\b|\b(?:switch|turn|shut|power)\s+(?:off|down)\s+(?:yourself|vector)\b|"
                   r"\bemergency\s+(?:switch|stop|off)\b|\bvector\s+off\b")
 
-_QUEUE = re.compile(r"^(?:queue(?:\s+up)?|line\s+up|add\s+(?:a\s+)?(?:job|task|ticket)|file\s+(?:a\s+)?(?:job|task|"
-                    r"ticket)|have\s+(?:a\s+|the\s+)?(?:ghosts?|agents?|fleet)|get\s+(?:a\s+|the\s+)?(?:ghosts?|agents?)"
+_QUEUE = re.compile(r"^(?:queue(?:\s+up)?|line\s+up|add\s+(?:a\s+)?(?:job|task)|file\s+(?:a\s+)?(?:job|task)|"
+                    r"have\s+(?:a\s+|the\s+)?(?:ghosts?|agents?|fleet)|get\s+(?:a\s+|the\s+)?(?:ghosts?|agents?)"
                     r"(?:\s+to)?|put\s+(?:a\s+|the\s+)?(?:ghosts?|agents?)\s+on|start\s+(?:a\s+)?(?:job|work)\s+(?:on|to|for)|"
                     r"new\s+(?:job|task))\b")
 _AFTER = re.compile(r"\b(?:after\s+(?:this|that|it|the\s+current)\b(?:\s+(?:step|turn|one))?|when\s+(?:it'?s|that'?s|"
                     r"it\s+is)\s+(?:done|finished)|next,?\s+(?:also|have\s+it))\b")
+# A tracker item to file: "file a ticket for ...", "log a bug about ...", "put ... on the backlog". The item is
+# filed by the company's lead (shift.py); these words never start work by themselves.
+_ITEM_NOUN = (r"(?:tracker\s+(?:item|ticket)|work\s+item|plane\s+item|ticket|item|issue|bug(?:\s+report)?|card)")
+_FILE_VERB = (r"(?:file|log|raise|open(?:\s+up)?|create|make|add|submit|write(?:\s+up)?|put\s+in)\s+(?:a\s+|an\s+|one\s+)?"
+              r"(?:new\s+)?" + _ITEM_NOUN)
+_FILE = re.compile(r"^" + _FILE_VERB + r"\b")
+_BACKLOG = re.compile(r"^(?:add|put)\s+(.+?)\s+(?:on|to|in|into)\s+(?:the\s+)?(?:tracker|backlog)$")
 _STEER = re.compile(r"^(?:steer|redirect|tell|change\s+course|course\s+correct|have)\b|\binstead\b|\bchange\s+"
                     r"(?:course|direction)\b")
 
@@ -217,6 +227,22 @@ def classify(text, provenance=OWNER, companies=None):
     if _ANSWER.search(bare0) or (_REQ_REF.search(t) and re.match(r"^(?:answer|approve|accept|choose|pick|reject|"
                                                                      r"decline|deny|go\s+with|select)\b", bare0)):
         return Intent("answer", words=t)
+
+    # 2c. a tracker item to file (a question about tickets is not one: the verb leads)
+    if _FILE.match(bare0) or _BACKLOG.match(bare0):
+        goal = _without_company(_item(bare0), companies, named)
+        if len(named) > 1:                          # "for example-co and other-co: the header" -> "the header"
+            said = {norm(x) for n in named for x in (n, *(companies or {}).get(n, []))} - {""}
+            names = "|".join(re.escape(a) for a in sorted(said, key=len, reverse=True))
+            goal = re.sub(r"^(?:(?:the\s+)?(?:" + names + r")(?:\s*,\s*|\s+(?:and|or)\s+)?)+\s*[:,-]\s*", "", goal)
+        if hard_limit(goal):
+            return Intent("refuse", why=REFUSAL, words=t)
+        if len(named) > 1:
+            return Intent("clarify", words=t, then="file_item", options=tuple(named), goal=goal,
+                          question=f"Which company is this ticket for: {_or(named)}?")
+        if not goal:
+            return Intent("clarify", words=t, then="file_item", company=company, question="What should the ticket say?")
+        return Intent("file_item", goal=goal, company=company, words=t)
 
     # 3. status questions (questions are read, never acted on)
     question = str(text).strip().endswith("?") or bool(re.match(r"^(?:what|who|how|is|are|anything|any|which|show|"
@@ -341,13 +367,24 @@ def _or(names):
 
 def _goal(bare):
     """Sir's words for the work itself, without the verb that hands it on."""
-    g = re.sub(r"^(?:queue(?:\s+up)?|line\s+up|add\s+(?:a\s+)?(?:job|task|ticket)|file\s+(?:a\s+)?(?:job|task|ticket)|"
+    g = re.sub(r"^(?:queue(?:\s+up)?|line\s+up|add\s+(?:a\s+)?(?:job|task)|file\s+(?:a\s+)?(?:job|task)|"
                r"have\s+(?:a\s+|the\s+)?(?:ghosts?|agents?|fleet)|get\s+(?:a\s+|the\s+)?(?:ghosts?|agents?)(?:\s+to)?|"
                r"put\s+(?:a\s+|the\s+)?(?:ghosts?|agents?)\s+on|start\s+(?:a\s+)?(?:job|work)\s+(?:on|to|for)|"
                r"new\s+(?:job|task)|steer|redirect|tell)\b\s*", "", bare)
     g = re.sub(r"^(?:after\s+(?:this|that|it|the\s+current)(?:\s+(?:step|turn|one))?|when\s+(?:it'?s|that'?s|it\s+is)\s+"
                r"(?:done|finished)|next)\s*[,:]?\s*(?:also\s+|have\s+it\s+)?", "", g)
     g = re.sub(r"^(?:to|for|on|that|:)\s+", "", g)
+    return g.strip(" ,.:;-")
+
+
+def _item(bare):
+    """Sir's words for the tracker item, without the verb that files it: 'file a ticket for X' -> 'X'."""
+    m = _BACKLOG.match(bare)
+    if m:
+        return m.group(1).strip(" ,.:;-")
+    g = re.sub(r"^" + _FILE_VERB + r"\b\s*", "", bare)
+    g = re.sub(r"^(?:for|about|on|to|that|saying|:)\s*", "", g)
+    g = re.sub(r"\s+(?:on|to|in|into)\s+(?:the\s+)?(?:tracker|backlog)$", "", g)
     return g.strip(" ,.:;-")
 
 
@@ -407,6 +444,20 @@ def answer(pending, text, provenance=OWNER, companies=None):
             if re.search(r"(?<![\w-])" + re.escape(o) + r"(?![\w-])", t):
                 return Intent("queue", goal=pending.goal, company=raw, words=t)
         return None
+    if then == "file_item":
+        if opts:                                    # which company: the item's words were given
+            picked = [raw for o, raw in zip(opts, pending.options)
+                      if re.search(r"(?<![\w-])" + re.escape(o) + r"(?![\w-])", t)]
+            company = named[0] if len(named) == 1 else (picked[0] if picked else "")
+            return Intent("file_item", goal=pending.goal, company=company, words=t) if company else None
+        # what the ticket should say: the reply is the item's words (and may name the company)
+        named = _companies_in(t, companies)
+        goal = _without_company(re.sub(r"^(?:it\s+should\s+say|say|that|about)\s+", "", t), companies, named)
+        if not goal:
+            return None
+        if hard_limit(goal):
+            return Intent("refuse", why=REFUSAL, words=t)
+        return Intent("file_item", goal=goal, company=named[0] if len(named) == 1 else pending.company, words=t)
     if then in ("stop_job", "pause", "steer", "queue"):
         # a pick among the jobs offered, or yes to the one offered
         refs = list(pending.options)

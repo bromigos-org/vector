@@ -61,6 +61,9 @@ check() {
   # queued work for the lead: acknowledged within a second, the lead's answer said later
   # (a stand-in lead on 127.0.0.1, standard library only; .github/workflows/tests.yml doesn't run it yet)
   python tools/test-shift-lead-async.py
+  # "file a ticket for ...": the file_item intent, handed to a stand-in lead once as a tracker item
+  # (standard library only; .github/workflows/tests.yml doesn't run it yet)
+  python tools/test-shift-file.py
 }
 
 package() {

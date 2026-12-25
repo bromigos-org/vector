@@ -949,7 +949,8 @@ SPECS = {
                       "events when the store has them. ref: GS-12, ses_..., owner/repo#12 or repo#12.",
                       _p({"ref": S}, ["ref"])),
     "shift_act": ("Act on the shift from Sir's own latest words, read in code: new work for the lead ('queue', 'have "
-                  "the ghosts ...'), steer, pause, stop a job, stop a company's shift, or VECTOR off. It takes no "
+                  "the ghosts ...'), a tracker item for the lead to file ('file a ticket for ...'), steer, pause, "
+                  "stop a job, stop a company's shift, or VECTOR off. It takes no "
                   "arguments: only his words act, never yours or another session's. Say its echo; if it asks a "
                   "question, ask exactly that and call it again with his answer. Money, secrets and arming are "
                   "refused.", _p({})),
