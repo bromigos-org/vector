@@ -78,6 +78,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-memory-nightly.py` | His local memory's nightly view: two corrections made in the last day and one older, and exactly the two are listed, each with its original quote as filed and its correction, by `memory corrections` too, and the same two after a consolidation (no model called) |
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
+| `test-shift-lead-async.py` | Queued work for a lead that takes 3 seconds: the acknowledgment within 1 second, the lead's outcome later (ledger, spoken, next turn), sent once, a lead that never answers said as no answer (a local stand-in lead, nothing reaches a lab; the package build runs it) |
 | `test-shift-show.py` | "Show me app#41" writes a `shift.show` event with the ticket's state and its pull request's link from the tracker data he already read, and calls nothing on GitHub or the broker |
 | `test-motion.py` | Reduced motion, without GL |
 | `test-launcher-entries.py` | The app launcher entries (the package build runs it) |

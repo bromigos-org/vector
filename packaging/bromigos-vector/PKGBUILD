@@ -58,6 +58,9 @@ check() {
   # the dotfiles' privacy guard: every sops value encrypted, however it nests
   python tools/test-privacy-guard.py
   python tools/test-speech-text.py
+  # queued work for the lead: acknowledged within a second, the lead's answer said later
+  # (a stand-in lead on 127.0.0.1, standard library only; .github/workflows/tests.yml doesn't run it yet)
+  python tools/test-shift-lead-async.py
 }
 
 package() {

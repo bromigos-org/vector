@@ -102,8 +102,21 @@ POST {lead_url}/v1/intake
 ```
 
 A desk can't prove who is speaking, so its words are `owner_desktop`, never `owner_verified`.
-The lead files them as a proposal at most. He follows no redirect and waits 8 seconds. If the
-lead doesn't answer, he says so and doesn't send the request again.
+The lead files them as a proposal at most. He follows no redirect.
+
+**You don't wait for the lead.** He waits under a second for its answer. If it answers in that
+time, he tells you what it decided straight away. If not, he says "Sent to the Example lead; I'll
+tell you what it decides when it answers" and carries on. The lead's answer comes later, and he
+says it then ("About your request: Handed to the Example lead to start: …"). He keeps to the same
+quiet rules as his other notices: just a note while you've asked him to be quiet, held back during
+a fullscreen window or a game. If he can't say it then, he says it first on your next shift turn.
+He gives the lead 8 seconds. If it hasn't answered by then, he tells you it didn't answer, and he
+doesn't send the request again.
+
+For power users: the turn waits `ACK_S` (0.8 s) in `holo/vector/shift.py`; the call to the lead
+runs on its own thread. A late answer is written to the ledger as an `intake_result` entry under
+the request's `ref`, and goes out through the briefing's speaker. The next `shift_act` result
+carries it once, as `lead_answers`.
 
 For every request he keeps:
 
@@ -197,3 +210,7 @@ echo, the clarifying questions, refusals, words from another session, the intake
 contract, "did you call X?", the ghosts' requests (read aloud, reserved ones to your phone, a stale
 copy's age, never answered), the terminal's rule and that these files carry nothing private.
 `python3 tools/test-shift.py --transcript` prints each exchange.
+`tools/test-shift-lead-async.py` hands a request to a lead that takes seconds to answer. It
+checks that the acknowledgment comes back within a second, that the final result arrives later
+(in the ledger, spoken, and on the next turn), that nothing is sent twice meanwhile, and that a
+lead that never answers is reported as no answer.
