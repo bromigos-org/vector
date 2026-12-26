@@ -46,9 +46,17 @@ private file except the images a projection names. The kinds:
            "temp", "words", "meta", "sun": 0..1 (through the day), "night": bool}
   list     a few rows with a state and progress each (running jobs). {"title", "rows":
            [{"label", "detail", "progress": 0..1|null, "level"}]}
+  ticket   a ticket VECTOR is showing in a call: its slip over the table, glowing by its state
+           (danger when stuck, amber when it needs you), linked to its pull request's slip;
+           its reference, lane, state phrase and pull request beside it. {"short", "lane",
+           "lane_word", "state", "level", "pr_url": url|null, "pr": "PR #44"|null}, made from
+           the event feed's `shift.show` by holo/callfeed.py (portrait.py --feed follows it).
+           The pull request's words are a hit region {"id": "pr", "url": pr_url}: the caller
+           opens the URL on a click. Without a pull request it says so, and nothing is a link.
 
 draw() returns the hit regions of what's on the projector, in logical pixels, for the
-caller's hover hints and clicks: [{"id": "machine:node-3", "x", "y", "w", "h"}, ...].
+caller's hover hints and clicks: [{"id": "machine:node-3", "x", "y", "w", "h"}, ...] (a link's
+region also carries its "url").
 """
 import math
 import os
@@ -61,7 +69,7 @@ from . import fmt
 from . import gl as hgl
 from .render import GpuModel, Holo, col, ease, lin
 
-KINDS = ("world", "contact", "card", "lab", "nolab", "chart", "orbit", "media", "weather", "list")
+KINDS = ("world", "contact", "card", "lab", "nolab", "chart", "orbit", "media", "weather", "list", "ticket")
 MAX_MACHINES = 12                      # two parts each (rack and CPU column): shaders.MAXP is 24
 BUILD_S = 1.6                          # how long a new projection takes to build up
 
@@ -277,6 +285,19 @@ def polyline(points):
     return np.repeat(p, 2, 0)[1:-1]
 
 
+def wrap(text, width, lines):
+    """Words in at most `lines` lines of about `width` characters; the last one clipped."""
+    words, out = str(text or "").split(), []
+    while words and len(out) < lines - 1:
+        line = words.pop(0)
+        while words and len(line) + 1 + len(words[0]) <= width:
+            line += " " + words.pop(0)
+        out.append(line)
+    if words:
+        out.append(clip(" ".join(words), width + 2))
+    return out
+
+
 def flick(t, seed, rate=13.0):
     return 0.5 + 0.5 * math.sin(t * rate + seed * 5.1) * math.sin(t * rate * 0.37 + seed)
 
@@ -388,9 +409,9 @@ class Projector:
         self.holo.draw_table(hgl.rot_y(-t * 0.05), radius=radius, cone_top=radius * 0.95, cone_h=cone_h,
                              power=power * fade, colour=colour)
 
-    def region(self, rid, x, y, w, h):
+    def region(self, rid, x, y, w, h, **extra):
         self.regions.append({"id": rid, "x": round(float(x), 1), "y": round(float(y), 1),
-                             "w": round(float(w), 1), "h": round(float(h), 1)})
+                             "w": round(float(w), 1), "h": round(float(h), 1), **extra})
 
     def region_around(self, rid, pts3):
         pts = np.asarray([self.at(p) for p in pts3], np.float32)
@@ -970,6 +991,95 @@ class Projector:
                 self.holo.line2d(xa * s, yb * s, min(x1, xa + 24) * s, yb * s, col(lc, 1.0, ri), width=2.0)
             self.region(f"row:{i}", 12, y - 2, self.w - 24, 26)
             y += 32
+
+    def p_ticket(self, t, fade, age, spec):
+        level = spec.get("level") if spec.get("level") in ("ok", "warn", "crit", "off") else "ok"
+        lc = level_colour(level)
+        tone = {"danger": "danger_text", "static": "soft", "phosphor": "text"}.get(lc, lc)
+        pr_url = spec.get("pr_url") if isinstance(spec.get("pr_url"), str) else None
+        self.camera(dist=2.1, pitch=0.30, aim_y=0.26, aim_x=0.36)
+        self.table(t, fade, radius=0.34, power=1.0 if level in ("warn", "crit") else 0.8, cone_h=0.12,
+                   colour="phosphor" if level == "ok" else lc)
+        reveal = 1.0 if self.calm else ease((age - 0.15) / 0.9)
+        sway = 0.0 if self.calm else 0.08 * math.sin(t * 0.6)
+        bob = 0.0 if self.calm else 0.008 * math.sin(t * 1.4)
+        w, h, fold = 0.40, 0.50, 0.09
+        slip = hgl.translate(0, 0.08 + bob, 0) @ hgl.rot_y(sway) @ hgl.translate(-w / 2 - 0.05, 0, 0)
+        k = 1.0
+        if level == "crit" and not self.calm:
+            k = 0.75 + 0.5 * (flick(t, 4, 9) > 0.3)
+        # the ticket's slip: a folded corner, its state as a band across its head, rows below
+        out = polyline([(0, 0, 0), (w, 0, 0), (w, h - fold, 0), (w - fold, h, 0), (0, h, 0), (0, 0, 0)])
+        out = out[: max(2, int(len(out) * reveal) // 2 * 2)]
+        self.lines(out, rgba(lc, 1.3 * k * fade, fade), slip, width=1.4)
+        self.lines([(w - fold, h, 0), (w - fold, h - fold, 0), (w - fold, h - fold, 0), (w, h - fold, 0)],
+                   rgba(lc, 0.9 * fade, fade * reveal), slip, width=1.0)
+        band = []
+        for i in range(6):
+            y = h - 0.05 - 0.012 * i
+            band += [(0.04, y, 0), (w - fold - 0.03, y, 0)]
+        self.lines(band, rgba(lc, 1.6 * k * fade, fade * reveal), slip, width=1.2)
+        rows = []
+        for i, frac in enumerate((0.78, 0.62, 0.70, 0.45)):
+            y = h - 0.16 - 0.075 * i
+            rows += [(0.05, y, 0), (0.05 + (w - 0.10) * frac * reveal, y, 0)]
+        self.lines(rows, rgba("dim", 1.0 * fade, 0.8 * fade), slip, width=1.0)
+        # its pull request: a smaller slip behind it, linked; a dim outline when there is none
+        pr = hgl.translate(0.14, 0.26 + bob, -0.22) @ hgl.rot_y(sway * 0.6 - 0.25)
+        pw_, ph_ = 0.20, 0.24
+        box = polyline([(0, 0, 0), (pw_, 0, 0), (pw_, ph_, 0), (0, ph_, 0), (0, 0, 0)])
+        link_in = 1.0 if self.calm else ease((age - 0.7) / 0.6)
+        if pr_url:
+            self.lines(box, rgba("cyan", 1.3 * fade, fade * link_in), pr, width=1.3)
+            # a branch merging: two dots and their line, inside the pull request's slip
+            self.lines([(0.06, 0.05, 0), (0.06, 0.19, 0), (0.06, 0.12, 0), (0.14, 0.17, 0)],
+                       rgba("cyan", 1.0 * fade, fade * link_in), pr, width=1.1)
+            a = (slip @ np.array([w, h * 0.55, 0, 1.0], np.float32))[:3]
+            b = (pr @ np.array([0.0, ph_ * 0.5, 0, 1.0], np.float32))[:3]
+            self.lines([tuple(a), tuple(a + (b - a) * link_in)], rgba("cyan", 0.9 * fade, fade * link_in), width=1.0)
+            if not self.calm and link_in >= 1.0:
+                f = (t * 0.5) % 1.0
+                p0, p1 = a + (b - a) * f, a + (b - a) * min(1.0, f + 0.08)
+                self.lines([tuple(p0), tuple(p1)], rgba("white", 1.3 * fade, fade), width=1.6)
+        else:
+            dash = []
+            for i in range(0, 4):
+                for (x0, y0), (x1, y1) in [((0, 0), (pw_, 0)), ((pw_, 0), (pw_, ph_)), ((pw_, ph_), (0, ph_)), ((0, ph_), (0, 0))]:
+                    f0, f1 = i / 4, i / 4 + 0.12
+                    dash += [(x0 + (x1 - x0) * f0, y0 + (y1 - y0) * f0, 0), (x0 + (x1 - x0) * f1, y0 + (y1 - y0) * f1, 0)]
+            self.lines(dash, rgba("dim", 0.7 * fade, 0.7 * fade * link_in), pr, width=1.0)
+        self.region_around("ticket", [(slip @ np.array([u * w, v * h, 0, 1.0], np.float32))[:3]
+                                      for u in (0, 1) for v in (0, 1)])
+        # the words: lane, reference, state phrase (two lines), pull request
+        ti = 1.0 if self.calm else ease((age - 0.6) / 0.5)
+        x = 244
+        lane = clip(spec.get("lane_word", ""), 14).upper()
+        self.label("TICKET · " + lane if lane else "TICKET", x, 30, "dim", size=11, a=ti, spacing=3)
+        self.label(clip(spec.get("short", ""), 14).upper(), x, 46, "primary", size=20, weight="bold", a=ti, spacing=3)
+        state = wrap(spec.get("state"), 26, 3)
+        if not self.calm:
+            shown = int(sum(len(s) for s in state) * ease((age - 0.9) / 0.7)) + (1 if age > 0.9 else 0)
+            typed = []
+            for s in state:
+                typed.append(s[:max(0, shown)])
+                shown -= len(s)
+            state = typed
+        for i, s in enumerate(state):
+            self.label(s, x, 80 + 17 * i, tone, size=12, a=ti)
+        y = 80 + 17 * len(state) + 12
+        if pr_url:
+            word = clip(spec.get("pr") or "Pull request", 18) + "  ↗"
+            tw, th = self.label(word, x, y, "cyan", size=13, weight="bold", a=ti * link_in, spacing=1)
+            lw, lh = tw / self.holo.scale, th / self.holo.scale
+            s_ = self.holo.scale
+            self.holo.line2d(x * s_, (y + lh + 1) * s_, (x + lw) * s_, (y + lh + 1) * s_,
+                             col("cyan", 1.0, 0.7 * ti * link_in), width=1.0)
+            self.region("pr", x - 4, y - 4, lw + 8, lh + 9, url=pr_url)
+        else:
+            self.label("no pull request", x, y, "muted", size=11, a=ti)
+        self.region("words", x - 4, 26, self.w - x, y - 30)
+        self.meta = {"ticket": spec.get("short", ""), "lane": spec.get("lane", ""), "state": spec.get("state", ""),
+                     "pr_url": pr_url}
 
     def release(self):
         for _, gm in self.models.values():

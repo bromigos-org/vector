@@ -49,6 +49,14 @@ stdin   one command per line:
           project {...}   what the projector shows, a JSON object (holo/projector.py)
         At the end of its input it stops.
 
+--feed [PATH] (with --projector): the projector also follows VECTOR's event feed (PATH, else
+$XDG_RUNTIME_DIR/bromigos-vector-events.jsonl). Each `shift.show` written after the stream
+started (he answered "show me app#41" in a call) becomes the projector's `ticket` projection:
+the ticket's state and its pull request's link (holo/callfeed.py). The caller's next `project`
+replaces it, as any projection. The `regions` line then has {"id": "pr", "url": ...} for the
+link and `meta` says {"ticket", "lane", "state", "pr_url"}; opening the URL on a click is the
+caller's.
+
 He follows his state as in the console: listening moves with `level`, speaking moves with
 `voice` while it keeps coming (his real voice) and pulses with a talking cadence without it, and the motion setting (holo.motion) calms or stills him and the
 projector. Version 2 draws his portrait at --fps while he isn't idle, the projector at --fps
@@ -116,6 +124,12 @@ class Commands:
             self.projected += 1
         else:
             return
+        self.wake.set()
+
+    def show(self, spec):
+        """A projection from the event feed (--feed): shown as a `project` command would be."""
+        self.projection = spec
+        self.projected += 1
         self.wake.set()
 
     def read(self, stream):
@@ -510,6 +524,18 @@ def target_rect(GL, w, h):
     return fbo, rb
 
 
+def follow_feed(path, cmds):
+    """--feed: a thread showing each new `shift.show` on the event feed on the projector."""
+    from holo import callfeed
+    if not path:
+        from holo.vector import events
+        path = events.PATH
+    f = callfeed.Follower(path)          # from the feed's end now: only what he shows from here on
+    t = threading.Thread(target=callfeed.follow, args=(f, cmds.show, cmds.stop), name="portrait-feed", daemon=True)
+    t.start()
+    return t
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="VECTOR's portrait (and an app's holo projector) as a stream of RGBA frames")
     p.add_argument("--size", type=int, required=True, help="the portrait's side, in pixels")
@@ -519,6 +545,8 @@ def main(argv=None):
                    help="with --shm: also draw the holo projector, W x H logical pixels")
     p.add_argument("--scale", type=float, default=1.0, help="the projector's pixels per logical pixel")
     p.add_argument("--stats", action="store_true", help="with --shm: frames, GPU and CPU time every 5 s")
+    p.add_argument("--feed", nargs="?", const="", metavar="PATH",
+                   help="with --projector: show each ticket VECTOR shows (shift.show on his event feed)")
     args = p.parse_args(argv)
     if not 16 <= args.size <= 2048 or not 1 <= args.fps <= 120:
         print("portrait: --size takes 16..2048 and --fps 1..120", file=sys.stderr)
@@ -527,8 +555,13 @@ def main(argv=None):
                            or not 0.5 <= args.scale <= 4.0):
         print("portrait: --projector needs --shm, W and H in 16..2048 and --scale in 0.5..4", file=sys.stderr)
         return 2
+    if args.feed is not None and not args.projector:
+        print("portrait: --feed needs --projector", file=sys.stderr)
+        return 2
     cmds = Commands()
     threading.Thread(target=cmds.read, args=(sys.stdin,), name="portrait-commands", daemon=True).start()
+    if args.feed is not None:
+        follow_feed(args.feed, cmds)
     try:
         if args.shm:
             stream_shm(args.size, args.fps, cmds, sys.stdout.buffer, args.shm,
