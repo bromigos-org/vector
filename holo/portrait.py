@@ -530,7 +530,8 @@ def follow_feed(path, cmds):
     if not path:
         from holo.vector import events
         path = events.PATH
-    f = callfeed.Follower(path)          # from the feed's end now: only what he shows from here on
+    f = callfeed.Follower(path, report=lambda msg: print("portrait: " + msg, file=sys.stderr, flush=True))
+    # ^ from the feed's end now: only what he shows from here on; a feed it can't read is said on stderr
     t = threading.Thread(target=callfeed.follow, args=(f, cmds.show, cmds.stop), name="portrait-feed", daemon=True)
     t.start()
     return t

@@ -49,10 +49,12 @@ private file except the images a projection names. The kinds:
   ticket   a ticket VECTOR is showing in a call: its slip over the table, glowing by its state
            (danger when stuck, amber when it needs you), linked to its pull request's slip;
            its reference, lane, state phrase and pull request beside it. {"short", "lane",
-           "lane_word", "state", "level", "pr_url": url|null, "pr": "PR #44"|null}, made from
+           "lane_word", "state", "level", "pr_url": url|null}, made from
            the event feed's `shift.show` by holo/callfeed.py (portrait.py --feed follows it).
            The pull request's words are a hit region {"id": "pr", "url": pr_url}: the caller
-           opens the URL on a click. Without a pull request it says so, and nothing is a link.
+           opens the URL on a click. Without a pull request it says so, and nothing is a link; a
+           pr_url that is not a GitHub pull request URL counts as none (callfeed.pr_link), however
+           the projection arrived, and the words "PR #N" are read from that URL.
 
 draw() returns the hit regions of what's on the projector, in logical pixels, for the
 caller's hover hints and clicks: [{"id": "machine:node-3", "x", "y", "w", "h"}, ...] (a link's
@@ -65,7 +67,7 @@ import time
 import numpy as np
 from OpenGL import GL
 
-from . import fmt
+from . import callfeed, fmt
 from . import gl as hgl
 from .render import GpuModel, Holo, col, ease, lin
 
@@ -996,7 +998,7 @@ class Projector:
         level = spec.get("level") if spec.get("level") in ("ok", "warn", "crit", "off") else "ok"
         lc = level_colour(level)
         tone = {"danger": "danger_text", "static": "soft", "phosphor": "text"}.get(lc, lc)
-        pr_url = spec.get("pr_url") if isinstance(spec.get("pr_url"), str) else None
+        pr_url = callfeed.pr_link(spec.get("pr_url"))   # whoever sent it: only a GitHub pull request is a link
         self.camera(dist=2.1, pitch=0.30, aim_y=0.26, aim_x=0.36)
         self.table(t, fade, radius=0.34, power=1.0 if level in ("warn", "crit") else 0.8, cone_h=0.12,
                    colour="phosphor" if level == "ok" else lc)
@@ -1068,7 +1070,7 @@ class Projector:
             self.label(s, x, 80 + 17 * i, tone, size=12, a=ti)
         y = 80 + 17 * len(state) + 12
         if pr_url:
-            word = clip(spec.get("pr") or "Pull request", 18) + "  ↗"
+            word = "PR #" + pr_url.rsplit("/", 1)[1] + "  ↗"     # its words from the checked URL itself
             tw, th = self.label(word, x, y, "cyan", size=13, weight="bold", a=ti * link_in, spacing=1)
             lw, lh = tw / self.holo.scale, th / self.holo.scale
             s_ = self.holo.scale

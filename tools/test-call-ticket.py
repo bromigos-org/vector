@@ -23,6 +23,7 @@ without them that part prints a skip line.
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -179,6 +180,45 @@ with open(late, "w") as fh:
 ok([e.get("short") for e in f2.poll()] == ["site#9"], "a feed that appears later is read from its start")
 f2.close()
 
+# a rotation with more waiting in the old file than one read takes (callfeed.READ_MAX)
+f3 = callfeed.Follower(PATH)
+filler = json.dumps({"v": 1, "type": "tool.end", "name": "web_search", "outcome": "x" * 200}) + "\n"
+n_fill = (2 * callfeed.READ_MAX) // len(filler) + 400        # more than two reads' worth
+with open(PATH, "a") as fh:
+    fh.write(filler * n_fill)
+show("show me app#41", FEED)                    # the last line of the old file, after the backlog
+events.MAX = 1                                  # events.py's own rotation, at the next line
+show("show me site#9", FEED)
+events.MAX = 5 * 1024 * 1024
+got = f3.poll()
+shown_ = [e.get("short") for e in got if e.get("type") == "shift.show"]
+ok(sum(e.get("type") == "tool.end" for e in got) == n_fill and shown_ == ["app#41", "site#9"],
+   f"a rotation with {n_fill * len(filler) // 1024} KiB unread in the old file: all of it is read, then the new file",
+   (len(got), shown_))
+f3.close()
+
+# a feed that can't be read is reported, not taken for a quiet feed; one that doesn't exist yet is not an error
+heard = []
+bad = os.path.join(TMP, "feed-is-a-folder")
+os.makedirs(bad)
+f4 = callfeed.Follower(bad, report=heard.append)
+f4.poll()
+f4.poll()
+ok(f4.errors >= 1 and len(heard) == 1 and "feed-is-a-folder" in heard[0],
+   "a feed that can't be opened or read is counted and reported once, not read as no events", (f4.errors, heard))
+heard_missing = []
+f5 = callfeed.Follower(os.path.join(TMP, "not-yet.jsonl"), report=heard_missing.append)
+f5.poll()
+ok(f5.errors == 0 and heard_missing == [], "a feed that does not exist yet is no error", heard_missing)
+f4.close()
+f5.close()
+
+# the projector's own check: a projection sent straight to it (portrait's `project`) gets no link
+ok(callfeed.pr_link("https://github.com/my-org/app/pull/44") == "https://github.com/my-org/app/pull/44"
+   and all(callfeed.pr_link(u) is None for u in ("javascript:alert(1)", "https://github.com.example.org/a/b/pull/1",
+                                                 "https://github.com/my-org/app/issues/44", 44, None, "")),
+   "pr_link, which the projector draws with, keeps only a GitHub pull request URL")
+
 # ---------------------------------------------------------------- the portrait stream's --feed
 cmds = portrait.Commands()
 t = portrait.follow_feed(PATH, cmds)
@@ -217,10 +257,25 @@ def drawn():
     sandbox, e = pr.env()
     feed = os.path.join(e["XDG_RUNTIME_DIR"], "bromigos-vector-events.jsonl")
     open(feed, "w").close()
+    # Can this machine make a GL context at all? Only a "no" here is a skip; a stream that then
+    # gives no frames is a broken stream, and fails.
+    probe = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "from holo.portrait import egl_context; egl_context()", REPO],
+                           env=e, capture_output=True, text=True, timeout=60)
+    if probe.returncode != 0:
+        why = (probe.stderr.strip().splitlines() or ["no reason given"])[-1][:160]
+        print(f"skip  drawing the ticket on the projector (no EGL context here: {why})")
+        return
     s = pr.Stream(e, sandbox, 426, 220, 2, extra=("--feed",))
     try:
         if not s.mm:
-            print(f"skip  drawing the ticket on the projector (no frames: {(s.ready or '')[:120]})")
+            try:
+                s.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                pass
+            err = s.proc.stderr.read().decode(errors="replace").strip() if s.proc.poll() is not None else ""
+            ok(False, "drawn: the portrait stream starts and gives frames where EGL works",
+               (s.ready or "no ready line") + " " + err[-300:])
             return
         shots = {}
         for name, words, data in (("ticket", "show me app#41", FEED), ("ticket-nopr", "show me site#9", FEED)):
@@ -246,6 +301,17 @@ def drawn():
            "drawn: the stream's meta names the ticket, its state and its pull request", meta)
         ok(len(prs) == 1 and prs[0].get("url") == "https://github.com/my-org/app/pull/44" and prs[0]["w"] > 10,
            "drawn: the pull request's words are a 'pr' hit region carrying its URL, for the caller's click", regions)
+        # straight to the projector, past the feed's check: a pr_url that is no GitHub pull request
+        s.project({"kind": "ticket", "key": "ticket:forged", "short": "app#41", "lane": "needs_you",
+                   "state": "Stuck", "level": "crit", "pr_url": "javascript:alert(1)", "pr": "PR #44"})
+        end = time.monotonic() + 20
+        while time.monotonic() < end and (s.meta or {}).get("state") != "Stuck":
+            s.frames("projector", n=1, seconds=5)
+        s.frames("projector", n=15, seconds=10)
+        ok((s.meta or {}).get("state") == "Stuck" and (s.meta or {}).get("pr_url") is None
+           and not [r for r in s.regions or [] if r.get("id") == "pr" or "url" in r],
+           "drawn: a projection sent with a pr_url that is not a GitHub pull request gets no link, region or URL",
+           (s.meta, s.regions))
         px9, regions9, meta9 = shots["ticket-nopr"]
         ok(px9 is not None and meta9.get("ticket") == "site#9" and meta9.get("pr_url") is None
            and not [r for r in regions9 or [] if r.get("id") == "pr"],

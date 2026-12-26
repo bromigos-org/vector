@@ -16,13 +16,17 @@ it without a GPU).
                  else is dropped, so no other link is drawn or clickable. `short` is the
                  ticket's short reference (app#41, GS-215), never the session id: a raw id is
                  never a label (CR-132).
+  pr_link(url)   the URL when it is a GitHub pull request URL, else None (holo/projector.py
+                 checks a `ticket` projection's link with it too, whoever sent it).
   Follower(path) reads the lines added since it started (or since its last poll), whole lines
-                 only; it follows a rotation to `.1` (events.py rotates at about 5 MB), and a
+                 only; a feed it can't open or read is counted (`errors`) and reported (stderr,
+                 or `report`), and a feed that doesn't exist yet is not an error; it follows a rotation to `.1` (events.py rotates at about 5 MB), and a
                  file found shorter than where it read to is read again from its top.
 """
 import json
 import os
 import re
+import sys
 
 from .vector.shift import _GH_PULL as GH_PULL, LANES, STUCK   # the shapes VECTOR writes them in
 
@@ -55,6 +59,12 @@ def level(lane, state):
     return "ok"
 
 
+def pr_link(url):
+    """`url` when it is a GitHub pull request URL (the shape shift.pr_url makes), else None.
+    The feed's projection and the projector itself both draw a link only through this."""
+    return url if isinstance(url, str) and GH_PULL.fullmatch(url) else None
+
+
 def ticket(event):
     """The projection for a `shift.show` event, or None."""
     if not isinstance(event, dict) or event.get("type") != "shift.show":
@@ -64,7 +74,7 @@ def ticket(event):
     lane = event.get("lane") if event.get("lane") in LANES else ""
     state = _clean(event.get("state"), 200)
     url = event.get("pr_url")
-    pr_url = url if isinstance(url, str) and GH_PULL.fullmatch(url) else None
+    pr_url = pr_link(url)
     ref = str(event.get("ref") or short)
     return {"kind": "ticket", "key": "ticket:" + ref, "short": short, "lane": lane,
             "lane_word": LANE_WORDS.get(lane, ""), "state": state, "level": level(lane, state),
@@ -74,45 +84,73 @@ def ticket(event):
 class Follower:
     """The feed's new lines, as events (dicts), from where it was when this started."""
 
-    def __init__(self, path):
+    def __init__(self, path, report=None):
         self.path = path
         self.fh = None
         self.ino = None
         self.buf = b""
+        self.errors = 0                 # reads and opens that failed (a missing feed is not one)
+        self.error = None               # the last one, as said
+        self.report = report or (lambda msg: print(msg, file=sys.stderr, flush=True))
         self._open(from_end=True)
 
+    def _fail(self, e):
+        """A feed that can't be read is said, once until it changes, and counted every time:
+        the call screen is never left quietly stale."""
+        self.errors += 1
+        msg = f"event feed {self.path}: {e.__class__.__name__}: {e.strerror or e}"
+        if msg != self.error:
+            self.error = msg
+            self.report(msg)
+
     def _open(self, from_end):
+        self.fh, self.ino = None, None
         try:
             fh = open(self.path, "rb")
-        except OSError:
-            self.fh, self.ino = None, None
+            if from_end:
+                fh.seek(0, 2)
+        except FileNotFoundError:       # not written yet: VECTOR makes it with his first event
+            return
+        except OSError as e:
+            self._fail(e)
             return
         self.fh, self.ino = fh, os.fstat(fh.fileno()).st_ino
-        if from_end:
-            fh.seek(0, 2)
         self.buf = b""
 
-    def _read(self):
+    def _read(self, limit=READ_MAX):
         if not self.fh:
             return b""
         try:
-            return self.fh.read(READ_MAX)
-        except OSError:
+            return self.fh.read(limit)
+        except OSError as e:
+            self._fail(e)
             return b""
+
+    def _drain(self):
+        """All that is left in the file being read (a rotated file is never written again)."""
+        parts = []
+        while True:
+            chunk = self._read()
+            if not chunk:
+                return b"".join(parts)
+            parts.append(chunk)
 
     def poll(self):
         """Events added since the last poll (whole lines only; a half-written line waits)."""
         data = self._read()
         try:
             st = os.stat(self.path)
-        except OSError:
+        except FileNotFoundError:
+            st = None
+        except OSError as e:
+            self._fail(e)
             st = None
         if self.fh is None:
             if st is not None:                       # the feed appeared: all of it is new
                 self._open(from_end=False)
                 data = self._read()
-        elif st is None or st.st_ino != self.ino:    # rotated: the old file's rest, then the new one
-            data += self._read()
+        elif st is None or st.st_ino != self.ino:    # rotated: all of the old file's rest, then the new one
+            data += self._drain()
             self.fh.close()
             self._open(from_end=False)
             data += self._read()
