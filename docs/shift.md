@@ -154,7 +154,9 @@ carries the ticket's current state (`lane`, such as `needs_you`, and `state`, it
 "Stuck · 3 fix rounds…") and its pull request's link (`pr_url`), taken from the row he already
 read: the session's own link when it is a pull request, else the status feed's PR number in the
 ticket's repository. Nothing is looked up on GitHub for it, and with no pull request in that data
-`pr_url` is `null`. It works while
+`pr_url` is `null`. In a call, the holo projector under his portrait shows the ticket from that
+event: its lane, its state and a link to the pull request you can click
+([interfaces.md](interfaces.md#event-feed)). It works while
 VECTOR is switched off, because it only reads. A question ("show me what's stuck") stays a status
 question, and nothing that is not a session is shown.
 

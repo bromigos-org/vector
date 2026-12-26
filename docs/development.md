@@ -12,7 +12,8 @@ the eval suite and packaging.
 | `holo/render.py`, `stage.py`, `gallery.py`, `worlds.py`, `fmt.py`, `live.py`, `bind.py`, `motion.py` | The hologram renderer, models, the gallery's shelves and colours, live readings, reduced motion |
 | `holo/vector/` | VECTOR himself: brains, persona, tools, terminal, guard, memory, voice, eyes, browser, briefs, snapshots, build loop, MCP servers |
 | `holo/portrait.py` | His portrait as a stream of frames, for apps that show him live without running his renderer inside them (BRODEC's desktop panel): on stdout (version 1), or in shared memory with the app's holo projector drawn beside him (version 2). Its docstring has the protocol |
-| `holo/projector.py` | The holo projector: an app's projections (the world's model, a person, a picture, the lab, a chart, who's around, what's playing, the weather, a list) drawn as holograms. Its docstring lists the projections and their fields |
+| `holo/projector.py` | The holo projector: an app's projections (the world's model, a person, a picture, the lab, a chart, who's around, what's playing, the weather, a list, a ticket he shows in a call) drawn as holograms. Its docstring lists the projections and their fields |
+| `holo/callfeed.py` | The call screen follows his event feed: a `shift.show` becomes the projector's `ticket` projection (`portrait.py --feed`) |
 | `holo/voice_server.py`, `holo/shimmer.py` | The speech server, and the projector effect on his voice |
 | `holo/paths.py`, `holo/targets.py`, `holo/private.py` | Where settings, plugins and services are |
 | `lib/privacy_guard.py` | The privacy check shared with your dotfiles' git hook |
@@ -81,6 +82,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-shift-lead-async.py` | Queued work for a lead that takes 3 seconds: the acknowledgment within 1 second, the lead's outcome later (ledger, spoken, next turn), sent once, a lead that never answers said as no answer (a local stand-in lead, nothing reaches a lab; the package build runs it) |
 | `test-shift-file.py` | "File a ticket for …": the `file_item` intent (refusals, one question, other sessions' words file nothing), handed to a stand-in lead once as a tracker item, recorded and said as filed (nothing reaches a lab; the package build runs it) |
 | `test-shift-show.py` | "Show me app#41" writes a `shift.show` event with the ticket's state and its pull request's link from the tracker data he already read, and calls nothing on GitHub or the broker |
+| `test-call-ticket.py` | In a call, the projector shows the ticket he shows: the `shift.show` from his own code becomes a `ticket` projection with its state and its pull request's link (only a GitHub pull request URL, never a session id as its name), the feed follower (new lines only, half-written lines, rotation), `portrait.py --feed`; with EGL it also draws it and checks the `pr` region (`--render OUT` saves the pictures). Without GL, offline |
 | `test-motion.py` | Reduced motion, without GL |
 | `test-launcher-entries.py` | The app launcher entries (the package build runs it) |
 | `test-launcher-verbs.py` | The launcher's `start`, `stop [now]`, `restart [now]`, `status` and usage (the package build runs it) |

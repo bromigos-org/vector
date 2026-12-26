@@ -156,6 +156,22 @@ secret values. Readers must ignore types and fields they don't know.
 
 bromigOS's live layer draws the feed in its decks (`live/live/vfeed.py` there).
 
+In a call, the holo projector under his portrait follows the feed too: started with
+`--feed`, `holo/portrait.py` shows each `shift.show` written after it started as a `ticket`
+projection, with the ticket's lane, its state phrase and its pull request's link. BRODEC's
+desktop panel shows that projector. The link is a hit region on the `regions` line,
+`{"id": "pr", "url": "https://github.com/…/pull/44", "x", "y", "w", "h"}`, and the caller opens
+the URL on a click. Only a GitHub pull request URL becomes a link. With `pr_url` null the
+projector says "no pull request". The caller's next `project` command replaces the ticket.
+
+```bash
+python3 holo/portrait.py --size 132 --shm "$XDG_RUNTIME_DIR/holo.shm" --projector 426 220 --scale 2 --feed
+```
+
+`--feed PATH` follows another file. The portrait protocol is in `holo/portrait.py`'s
+docstring, and the projection's fields are in `holo/projector.py`'s. `holo/callfeed.py` turns the
+event into the projection.
+
 ## MCP servers
 
 `holo/vector/mcp_server.py` publishes his read tools as an MCP server, for other agents on
