@@ -9,10 +9,10 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
-## [0.1.10] - 2026-12-21
-<!-- release: 0.1.10-rc1 -->
+## [0.1.10] - 2026-12-28
+<!-- release: 0.1.10-rc2 -->
 
-Release candidate v0.1.10-rc1.
+Release candidate v0.1.10-rc2.
 
 Since v0.1.9. Released with bromigOS 0.1.10 (its notes: bromigOS's manual, What's new).
 
@@ -40,6 +40,15 @@ Since v0.1.9. Released with bromigOS 0.1.10 (its notes: bromigOS's manual, What'
 - Document automatic VECTOR service restarts after upgrades (#82) ([b561c01](https://github.com/bromigos-org/vector/commit/b561c01107321d3dd7f1f7d5cd19846e3eb05a2d))
 - Explain how VECTOR identifies itself at the model gateway (#84) ([a7d1ea8](https://github.com/bromigos-org/vector/commit/a7d1ea87a4db11f9455b77d0505cece0da0732fb))
 - Show me a ticket: the event feed carries its state and its pull request's link (#86) ([a11c5c0](https://github.com/bromigos-org/vector/commit/a11c5c04df2eb63ef46c2ff4ec3a693b605cd891))
+- Test that the draft scope check reads the whole draft, with no item cutoff (#89) ([6666f08](https://github.com/bromigos-org/vector/commit/6666f08c0ec0483a0d13613e5beacd60e3904e9f))
+- Let owners confirm paraphrased and multi-part VECTOR drafts (#85) ([dfbc53f](https://github.com/bromigos-org/vector/commit/dfbc53f5f7455600cd2f8749ff7e71b01efd13a2))
+- Flag rules in the coordinator's memory that have no company copy after a day (#92) ([0024998](https://github.com/bromigos-org/vector/commit/0024998adf743e5c1a127ae4f70ad9cc8b8dcc8f))
+- Show all three VECTOR diagrams inline with numbered captions (#94) ([7a8b481](https://github.com/bromigos-org/vector/commit/7a8b4816523e2cb1e902a85c0c18d6dd627243f9))
+- Queued work goes to the lead without making Sir wait for its answer (#98) ([7462abc](https://github.com/bromigos-org/vector/commit/7462abc47abb6524ec6c61815b9053e526be10c9))
+- Let VECTOR's desktop console file tracker items when asked (file_item intent) (#100) ([df4ec15](https://github.com/bromigos-org/vector/commit/df4ec15e4619e6ed8d430772b9a621b2c6087448))
+- In a call, VECTOR's holo projector shows the ticket he shows, with its state and PR link (#109) ([658aaee](https://github.com/bromigos-org/vector/commit/658aaeebfbad7de2a24c7be22c6e0de4133727a2))
+- Tell an edited memory note from a replaced one (#112) ([7e0f75c](https://github.com/bromigos-org/vector/commit/7e0f75c17197c4e03184ba297d8d8721740a0ea2))
+- VECTOR moves a draft's extras to suggestions instead of filing them (#114) ([cb2b8df](https://github.com/bromigos-org/vector/commit/cb2b8df5309f72b51a04059d5a3b4a621c6dee8d))
 
 ## [0.1.9] - 2026-12-14
 <!-- release: 0.1.9 -->
