@@ -12,11 +12,23 @@ connection, a real delete and insert, the full-text index kept in step (as memor
 _delete do). Real SQLite in a throwaway home; no model is called: the embedding endpoint refuses every
 call, as the real one does when it can't be reached (memory.embed raises from urllib). Exit 1 on any
 failure.
+
+numpy: none of these paths uses it (every embedding call fails first, and no note has an embedding).
+Where numpy is not installed (a machine without CI's install step), a placeholder module stands in
+that refuses every use: any attribute raises AttributeError and is recorded, and the last check fails
+if anything was touched, so a path that needed numpy can't pass quietly. With numpy installed, the
+real one is used.
+
+The reproduction (vector#111): run this file against the code before the fix, e.g.
+    rm -rf /tmp/memid-before && mkdir -p /tmp/memid-before/tools && git archive 658aaee holo | tar -x -C /tmp/memid-before
+    cp tools/test-memory-identity.py /tmp/memid-before/tools/ && python3 /tmp/memid-before/tools/test-memory-identity.py
+and the three replacement checks fail; the edit check passes.
 """
 import os
 import sqlite3
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -37,6 +49,22 @@ except ImportError:
                 "def vault_root(default=''): return default\ndef lan_domain(default=''): return default\n"
                 "def path(name, default=''): return default\nPATH = ''\n")
     sys.path.insert(0, TMP)
+
+NUMPY_TOUCHED = None                   # None: the real numpy; a list: the placeholder, and what was asked of it
+try:
+    import numpy  # noqa: F401
+except ImportError:
+    NUMPY_TOUCHED = []
+
+    class NoNumpy(types.ModuleType):
+        """numpy, not installed: refuses every use, and records it."""
+
+        def __getattr__(self, name):
+            if not name.startswith("__"):
+                NUMPY_TOUCHED.append(name)
+            raise AttributeError(f"numpy is not installed (numpy.{name})")
+
+    sys.modules["numpy"] = NoNumpy("numpy")
 
 from holo.vector import memory  # noqa: E402
 
@@ -159,6 +187,10 @@ got = notes()
 ok(found.get("calls") == 2 and r.get("ok") is False and len(got) == before_count
    and (found["key"][0], NOTE, "preference", found["key"][1]) in got,
    "a note found by its words and replaced before the write is not corrected", f"{found} {r} {got}")
+
+if NUMPY_TOUCHED is not None:
+    ok(not NUMPY_TOUCHED, "numpy not installed: the placeholder was never used, so no path needed numpy",
+       str(sorted(set(NUMPY_TOUCHED))))
 
 print("\nall passed" if not BAD[0] else f"\n{BAD[0]} failed")
 sys.exit(1 if BAD[0] else 0)
