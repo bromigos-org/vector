@@ -91,7 +91,8 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-privacy-guard.py` | The privacy guard's sops check (the package build runs it) |
 | `test-draft-scope.py` | Drafts keep to your words: the exact-match check, offline (CI runs it) |
 | `test-draft-scope-limit.py` | The draft check has no item limit: drafts up to 20,000 lines are read to their last line, and an item appended after it is removed, offline |
-| `test-draft-suggestions.py` | A draft's extras become suggestions: VECTOR's write-up of a ticket or new work reaches a stand-in lead without its extras, which come back listed, said and recorded as suggestions; the drafting tool files only (needs the CI job's Python packages) |
+| `test-draft-suggestions.py` | A draft's extras become suggestions: VECTOR's write-up of a ticket or new work reaches a stand-in lead without its extras, which come back listed, said and recorded as suggestions; the drafting tool files only (standard library only; the package build runs it) |
+| `test-draft-tool.py` | The drafting tool through the tool table: his words filed, the extra a suggestion, VECTOR off refused (needs the CI job's Python packages) |
 | `test-draft-review.py` | Draft review in a local terminal: full request and proposal, explicit approval, and no output on decline |
 | `test-claude.py` | Claude Code's records: read only, redacted, follow mode, on made-up transcripts (CI runs it) |
 | `test-rule-copy.py` | The company-copy check: a rule in the coordinator's Claude Code memory with no company copy is flagged after a day; personal notes stay out, a note's body is never printed, and it exits 2 when it can't tell (offline, made-up files) |

@@ -227,30 +227,31 @@ r = shift.act("file a ticket for the clock for example-co", provenance="session"
               draft="- the clock\n- Also a new theme.")
 ok(r["intent"] == "info" and len(SEEN) == n, "another session's words with a draft: information, nothing sent", r)
 
-# ------------------------------------------------------------------ 7. the tools: shift_act takes no arguments, shift_draft acts on his words
-# The tools are offered only where the session store's client is installed (shift.available):
-# a stand-in that answers like the client with no sign-in, so reading the shift fails and a
-# filing goes ahead on no rows, as it does on a desk that can't read the shift.
-GHOSTS = os.environ["BROMIGOS_GHOSTS_BIN"]
-with open(GHOSTS, "w") as f:
-    f.write("#!/bin/sh\necho 'not signed in: run bromigos login' >&2\nexit 1\n")
-os.chmod(GHOSTS, 0o755)
-try:
-    from holo.vector import tools  # noqa: E402
-except ImportError as exc:           # psutil and friends: CI installs them (.github/workflows/tests.yml)
-    ok(False, "the tool table imports", repr(exc))
-else:
-    ok(tools.SPECS["shift_act"][1].get("properties") == {}, "shift_act still takes no arguments")
-    ok(tools.SPECS["shift_draft"][1].get("required") == ["draft"] and set(tools.SPECS["shift_draft"][1]["properties"]) == {"draft"},
-       "shift_draft takes only a draft")
-    ok("shift_draft" in tools.FUNCS and "shift_draft" not in tools.WHILE_OFF, "shift_draft is a tool, and not one for while he's off")
-    tools.LAST_USER_TEXT["text"] = "file a ticket for the lock screen clock is a minute slow for example-co"
-    res, _ = tools.call("shift_draft", {"draft": "- the lock screen clock is a minute slow\n- Also add a weather widget."})
-    got = json.loads(res)
-    ok(SEEN[-1]["text"] == "File a tracker item: the lock screen clock is a minute slow"
-       and got.get("suggestions") == ["Also add a weather widget."],
-       "through the tool: his words are filed, the extra is a suggestion", res[:200])
-    tools.LAST_USER_TEXT["text"] = ""
+# ------------------------------------------------------------------ 7. the tool table, read without importing it
+# tools.py imports psutil and friends, which this test does without (standard library only);
+# tools/test-draft-tool.py calls the tool itself, with the CI job's packages.
+import ast  # noqa: E402
+with open(os.path.join(os.path.dirname(HERE), "holo/vector/tools.py")) as f:
+    tree = ast.parse(f.read())
+specs = next(n.value for n in tree.body if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == "SPECS" for t in n.targets))
+table = {k.value: v for k, v in zip(specs.keys, specs.values) if isinstance(k, ast.Constant)}
+
+
+def params(name):
+    """The (properties, required) a SPECS entry passes to _p(...)."""
+    call = table[name].elts[1]
+    props = [k.value for k in call.args[0].keys] if call.args else []
+    req = ast.literal_eval(call.args[1]) if len(call.args) > 1 else []
+    return set(props), list(req)
+
+
+ok(params("shift_act") == (set(), []), "shift_act still takes no arguments", params("shift_act"))
+ok(params("shift_draft") == ({"draft"}, ["draft"]), "shift_draft takes only a draft", params("shift_draft"))
+funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+body = ast.unparse(funcs["shift_draft"])
+ok("LAST_USER_TEXT['text']" in body and "only_intake=True" in body,
+   "shift_draft acts on Sir's latest words, and only files", body)
 
 SERVER.shutdown()
 print("all passed" if not BAD[0] else f"{BAD[0]} failed")
