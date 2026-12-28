@@ -158,11 +158,25 @@ def sent_text():
     return " ".join(b["text"] for b in SEEN)
 
 
+def drafted(words, draft, **kw):
+    """shift.act with VECTOR's draft. On code with no draft step (act takes no `draft`, as before
+    vector#113) that is a failure of its own, and the words are acted on without the draft, so
+    the checks below still run and fail on what they check, not on a crash."""
+    try:
+        return shift.act(words, draft=draft, **kw)
+    except TypeError as exc:
+        if "draft" not in str(exc) and "only_intake" not in str(exc):
+            raise
+        ok(False, "the shift takes VECTOR's draft through the scope check", repr(exc))
+        kw.pop("only_intake", None)
+        return shift.act(words, **kw)
+
+
 # ------------------------------------------------------------------ 1. a ticket drafted with extras
 GOAL = "the footer links overlapping on mobile"
 EXTRAS = ["Also redesign the whole footer while we're at it.", "Add a dark mode to the site."]
 draft = f"- {GOAL}\n- {EXTRAS[0]}\n- {EXTRAS[1]}"
-r = shift.act(f"file a ticket for {GOAL} for example-co", now=1000.0, draft=draft)
+r = drafted(f"file a ticket for {GOAL} for example-co", now=1000.0, draft=draft)
 ok(r["intent"] == "file_item" and r["outcome"] == "proposing" and len(SEEN) == 1,
    "a drafted ticket is handed to the lead once", r)
 ok(SEEN and SEEN[0]["text"] == "File a tracker item: " + GOAL and not any(x in sent_text() for x in EXTRAS),
@@ -178,7 +192,7 @@ ok(e["quote"] == GOAL and e.get("suggestions") == EXTRAS, "the ledger keeps his 
 
 # ------------------------------------------------------------------ 2. new work drafted with extras
 GOAL2 = "add a GPU temperature gauge to my panel"
-r = shift.act(f"queue {GOAL2} for example-co", now=2000.0,
+r = drafted(f"queue {GOAL2} for example-co", now=2000.0,
               draft=f"1. {GOAL2}\n2. Also add CPU and fan gauges.\n3. Restyle the panel.")
 ok(r["intent"] == "queue" and len(SEEN) == 2 and SEEN[-1]["text"] == GOAL2.lower(),
    "new work drafted with extras: only his request goes to the lead (a queue's words in lower case, as before)",
@@ -188,7 +202,7 @@ ok(r.get("suggestions") == ["Also add CPU and fan gauges.", "Restyle the panel."
 
 # ------------------------------------------------------------------ 3. no item is exactly his request
 GOAL3 = "the clock widget drifting"
-r = shift.act(f"file a ticket for {GOAL3} for example-co", now=3000.0,
+r = drafted(f"file a ticket for {GOAL3} for example-co", now=3000.0,
               draft="- Fix the clock widget's drift and rewrite the widget.\n- Add a seconds hand.")
 ok(len(SEEN) == 3 and SEEN[-1]["text"] == "File a tracker item: " + GOAL3,
    "no item matches: his own words are filed, never the draft", SEEN[-1:])
@@ -197,7 +211,7 @@ ok(r.get("suggestions") == ["Fix the clock widget's drift and rewrite the widget
 
 # ------------------------------------------------------------------ 4. a draft with nothing extra
 GOAL4 = "the about page has a typo"
-r = shift.act(f"file a ticket for {GOAL4} for example-co", now=4000.0, draft=f"- {GOAL4}\n- {GOAL4}")
+r = drafted(f"file a ticket for {GOAL4} for example-co", now=4000.0, draft=f"- {GOAL4}\n- {GOAL4}")
 ok(len(SEEN) == 4 and "suggestions" not in r and "suggestion" not in r["echo"],
    "only his request (twice): filed, no suggestions said", r)
 r = shift.act("file a ticket for the dock icons blur on hidpi for example-co", now=4100.0)
@@ -205,25 +219,29 @@ ok(len(SEEN) == 5 and "suggestions" not in r, "no draft at all: filed as before,
 
 # ------------------------------------------------------------------ 5. many extras: listed up to the cap, the rest counted
 GOAL5 = "the settings page has no search"
-many = [f"Also add feature number {i}." for i in range(1, shift.SUGGEST_MAX + 6)]
-r = shift.act(f"file a ticket for {GOAL5} for example-co", now=5000.0,
+CAP = 10                                 # CAP, the documented cap (docs/shift.md)
+ok(getattr(shift, "SUGGEST_MAX", None) == CAP, f"the shift lists at most {CAP} suggestions")
+many = [f"Also add feature number {i}." for i in range(1, CAP + 6)]
+r = drafted(f"file a ticket for {GOAL5} for example-co", now=5000.0,
               draft="\n".join([GOAL5] + many))
 ok(len(SEEN) == 6 and SEEN[-1]["text"] == "File a tracker item: " + GOAL5, "many extras: still only his request filed")
-ok(r.get("suggestions") == many[:shift.SUGGEST_MAX] and r.get("suggestions_more") == 5 and "and 5 more" in r["echo"],
-   f"many extras: {shift.SUGGEST_MAX} listed, the other 5 counted", r.get("suggestions_more"))
+ok(r.get("suggestions") == many[:CAP] and r.get("suggestions_more") == 5 and "and 5 more" in r["echo"],
+   f"many extras: {CAP} listed, the other 5 counted", r.get("suggestions_more"))
 
 # ------------------------------------------------------------------ 6. a draft only files: it never stops, steers or switches off
-OFF_CALLS = []
+OFF_CALLS, GH_CALLS = [], []
 shift.OFF["fn"] = lambda: OFF_CALLS.append(1) or {"ok": True}
+shift.RUN["fn"] = lambda argv, timeout=30: GH_CALLS.append(argv) or (0, "", "")   # never the real gh
 n = len(SEEN)
 for words in ("vector off", "stop the whole example-co shift"):
-    r = shift.act(words, now=6000.0, draft="- " + words, only_intake=True)
-    ok(r.get("done") is False and r.get("refused") == shift.DRAFT_ONLY and len(SEEN) == n and not OFF_CALLS,
+    r = drafted(words, now=6000.0, draft="- " + words, only_intake=True)
+    ok(r.get("done") is False and r.get("refused") == getattr(shift, "DRAFT_ONLY", object()) and len(SEEN) == n and not OFF_CALLS
+       and not GH_CALLS,
        f"the drafting call refuses what isn't new work or a ticket: {words!r}", r)
-r = shift.act("file a ticket for the wallpaper picker for example-co", now=6100.0, switched_off=True,
+r = drafted("file a ticket for the wallpaper picker for example-co", now=6100.0, switched_off=True,
               draft="- the wallpaper picker\n- Also a new theme.", only_intake=True)
 ok("refused" in r and len(SEEN) == n, "switched off: a draft files nothing", r)
-r = shift.act("file a ticket for the clock for example-co", provenance="session", now=6200.0,
+r = drafted("file a ticket for the clock for example-co", provenance="session", now=6200.0,
               draft="- the clock\n- Also a new theme.")
 ok(r["intent"] == "info" and len(SEEN) == n, "another session's words with a draft: information, nothing sent", r)
 
@@ -239,7 +257,9 @@ table = {k.value: v for k, v in zip(specs.keys, specs.values) if isinstance(k, a
 
 
 def params(name):
-    """The (properties, required) a SPECS entry passes to _p(...)."""
+    """The (properties, required) a SPECS entry passes to _p(...); None for a tool not in it."""
+    if name not in table:
+        return None
     call = table[name].elts[1]
     props = [k.value for k in call.args[0].keys] if call.args else []
     req = ast.literal_eval(call.args[1]) if len(call.args) > 1 else []
@@ -249,7 +269,7 @@ def params(name):
 ok(params("shift_act") == (set(), []), "shift_act still takes no arguments", params("shift_act"))
 ok(params("shift_draft") == ({"draft"}, ["draft"]), "shift_draft takes only a draft", params("shift_draft"))
 funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-body = ast.unparse(funcs["shift_draft"])
+body = ast.unparse(funcs["shift_draft"]) if "shift_draft" in funcs else ""
 ok("LAST_USER_TEXT['text']" in body and "only_intake=True" in body,
    "shift_draft acts on Sir's latest words, and only files", body)
 
