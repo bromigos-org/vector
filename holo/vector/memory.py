@@ -18,7 +18,10 @@ consolidation (memory_versions.py) writes a new version, and switching back undo
 in force, its schema and the fence are here, in protected code (see "Versions" below). Each
 operation holds the versions' shared fence and uses the version in force, so a running VECTOR
 follows a switch; a note is known by its id and creation time, never its id alone, because the
-same id can name another note in another version.
+same id can name another note in another version. A note VECTOR filed or found (last_written, the
+note "forget that" or "correct that" names) also carries its kind (Key): a note filed in its place
+under the same id, text and time but with another kind is a replacement and fails the check, while
+an edit of the note itself (its text, its embedding) passes.
 
 A correction is a note of its own, linked to the note it corrects (corrections: old id and time ->
 new id and time). The original is kept as it was; recall returns the newest correction in its
@@ -199,6 +202,25 @@ def _snapshot(db):
         db.rollback()                           # a read: nothing to keep
 
 
+class Key(tuple):
+    """A note as VECTOR filed or found it: (id, created), as every key is, plus its kind. It unpacks
+    and compares as (id, created); the identity check (_same) also holds the kind to the note's."""
+
+    def __new__(cls, nid, created, kind):
+        k = super().__new__(cls, (nid, created))
+        k.kind = kind
+        return k
+
+
+def _same(key):
+    """The identity check: SQL and its parameters matching the note `key` names. (id, created) always;
+    the kind too when the key is a Key, so a replacement under the same id, text and time with another
+    kind is not taken for the note. An edit keeps all three and passes."""
+    if isinstance(key, Key):
+        return "id = ? AND created IS ? AND kind IS ?", (key[0], key[1], key.kind)
+    return "id = ? AND created IS ?", (key[0], key[1])
+
+
 def _corrected(hits, link, note):
     """hits [(id, content, created)] with each corrected note replaced by its newest correction, once
     each, in order. link(key) gives the correction's key, note(key) its text (None: gone, as after a
@@ -231,7 +253,7 @@ class LocalMemory:
         self.path = self.db = self.ident = None
         self.lock = threading.Lock()
         self.ctx = ssl_ctx()
-        self.last_written = None               # [(id, created)] of the last note filed
+        self.last_written = None               # [Key (id, created; its kind)] of the last note filed
         self.backend = "local"
         with self._op():
             pass
@@ -275,13 +297,14 @@ class LocalMemory:
                              (text, kind, created, emb.astype(np.float32).tobytes() if emb is not None else None))
             db.execute("INSERT INTO notes_fts (rowid, content) VALUES (?, ?)", (cur.lastrowid, text))
             db.commit()
-            return cur.lastrowid, created
+            return Key(cur.lastrowid, created, kind)
 
     def _delete(self, key):
         nid, created = key
+        where, args = _same(key)
         with self._op() as db:
             db.execute("BEGIN IMMEDIATE")      # the check and the delete in one write transaction
-            row = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", (nid, created)).fetchone()
+            row = db.execute(f"SELECT content FROM notes WHERE {where}", args).fetchone()
             if row:
                 db.execute("INSERT INTO notes_fts (notes_fts, rowid, content) VALUES ('delete', ?, ?)", (nid, row[0]))
                 db.execute("DELETE FROM notes WHERE id = ? AND created IS ?", (nid, created))
@@ -305,7 +328,8 @@ class LocalMemory:
             db.commit()
 
     def _fts(self, query, k, corrected=True):
-        """Full-text hits [(id, content, created)]. corrected: each corrected note given as its newest
+        """Full-text hits [(id, content, created)], with the note's kind after them when not corrected.
+        corrected: each corrected note given as its newest
         correction, the links and notes read in the same fence (the same version) and the same read
         transaction (one snapshot) as the hits, so a forget meanwhile can't show both a note and its
         correction."""
@@ -314,7 +338,7 @@ class LocalMemory:
             return []
         q = " OR ".join(f'"{w}"' for w in words)
         with self._op() as db, _snapshot(db):
-            got = db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created FROM notes_fts "
+            got = db.execute("SELECT notes_fts.rowid, notes_fts.content, notes.created, notes.kind FROM notes_fts "
                              "JOIN notes ON notes.id = notes_fts.rowid WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
                              (q, k)).fetchall()
             if not corrected:
@@ -327,7 +351,7 @@ class LocalMemory:
             def note(key):
                 row = db.execute("SELECT content FROM notes WHERE id = ? AND created IS ?", key).fetchone()
                 return row[0] if row else None
-            return _corrected(got, link, note)
+            return _corrected([(i, c, t) for i, c, t, _ in got], link, note)
 
     # ------------------------------------------------------------------ recall (hot path)
     def recall(self, query, k=5, budget=RECALL_BUDGET):
@@ -383,7 +407,7 @@ class LocalMemory:
         return {"ok": True, "filed_under": kind}
 
     def _target(self, what):
-        """The note `what` names, as (id, created): "" or "that" the last filed, else the closest match."""
+        """The note `what` names, as a Key (id, created; its kind): "" or "that" the last filed, else the closest match."""
         target = None
         if (not what or what.strip().lower() in ("that", "it", "the last thing", "last")) and self.last_written:
             target = self.last_written[0]
@@ -394,10 +418,10 @@ class LocalMemory:
                 s = np.stack([np.frombuffer(r[3], np.float32) for r in rows]) @ q if rows else np.array([])
                 i = int(np.argmax(s)) if len(s) else -1
                 if i >= 0 and s[i] >= 0.5:
-                    target = (rows[i][0], rows[i][4])
+                    target = Key(rows[i][0], rows[i][4], rows[i][2])
             except Exception:
                 got = self._fts(what, 1, corrected=False)   # the note named, as forget always found it
-                target = (got[0][0], got[0][2]) if got else None
+                target = Key(got[0][0], got[0][2], got[0][3]) if got else None
         return target
 
     def forget(self, what=""):
@@ -426,9 +450,10 @@ class LocalMemory:
             emb = self.embed([text], timeout=1.0)[0]
         except Exception:
             emb = None                           # filed now, embedded later (_backfill)
+        where, args = _same(target)
         with self._op() as db:
             db.execute("BEGIN IMMEDIATE")      # the check, the note and the link in one write transaction
-            row = db.execute("SELECT content, kind FROM notes WHERE id = ? AND created IS ?", target).fetchone()
+            row = db.execute(f"SELECT content, kind FROM notes WHERE {where}", args).fetchone()
             if not row:
                 db.commit()
                 old = key = None
@@ -441,7 +466,7 @@ class LocalMemory:
                 db.execute("INSERT OR REPLACE INTO corrections (old_id, old_created, new_id, new_created) "
                            "VALUES (?, ?, ?, ?)", (*target, cur.lastrowid, created))
                 db.commit()
-                key = (cur.lastrowid, created)
+                key = Key(cur.lastrowid, created, kind)
         if key is None:
             audit("correct", query=digest(what), found=False)
             return {"ok": False, "detail": "nothing in my own memory matches that"}
@@ -454,10 +479,11 @@ class LocalMemory:
     def links(self, key):
         """The note `key` (id, created) as filed, and its links both ways: `corrected_by`, the
         correction that replaced it, and `corrects`, the notes it is the correction of, each
-        {"id", "created", "content"}. None when there is no such note."""
+        {"id", "created", "content"}. None when there is no such note (for a Key, also none of its kind)."""
         nid, created = key
+        where, args = _same(key)
         with self._op() as db, _snapshot(db):
-            row = db.execute("SELECT content, kind FROM notes WHERE id = ? AND created IS ?", (nid, created)).fetchone()
+            row = db.execute(f"SELECT content, kind FROM notes WHERE {where}", args).fetchone()
             if not row:
                 return None
 
