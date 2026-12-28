@@ -78,7 +78,8 @@ expires after five minutes. He never stops a whole shift on an assumed company: 
 assume, he asks "Stop the whole Example shift?" first.
 
 **Only your words act.** The tool that acts, `shift_act`, takes no arguments. It reads your
-latest words itself. Text from another session, a ghost, a terminal pane, a tool's output or an
+latest words itself. The one that takes VECTOR's own write-up, `shift_draft`, reads them too,
+and his write-up only ever turns into suggestions (below). Text from another session, a ghost, a terminal pane, a tool's output or an
 attachment is information. It never counts as an instruction or an approval, and a ghost's
 "yes" answers nothing.
 
@@ -126,6 +127,23 @@ gets one question ("What should the ticket say?"), and your answer is filed. The
 filed twice within ten minutes are sent once, as with work. A queue of the same words is a
 separate request. The ledger marks each filing with `"intent": "file_item"`, and "What did I ask
 for?" names which of your requests were filings.
+
+**His extras become suggestions.** When VECTOR writes up new work or a ticket in his own words,
+the write-up is a draft and never acts. The draft scope check runs on it against your request:
+only your request goes to the lead, and every item the check took out (an extra feature, a
+"while I'm at it", a broader reading) comes back as a suggestion. He says them after the echo
+("Left out of it, as suggestions (ask for one and I'll hand it on): …") and nothing is done with them
+until you say one yourself. If he has to ask you something first (which company, what the
+ticket should say), the draft waits with the question, and your answer brings its suggestions
+along.
+
+For power users: the drafting tool is `shift_draft(draft)`, one item a line. It reads your
+latest words like `shift_act`, does only new work or a tracker item (anything else is refused
+and goes to `shift_act`), and runs `holo/vector/scope.py`. The result carries every one in
+`suggestions` (redacted, on one line, each in full and in the draft's order; only what he hears is cut short), and the ledger's
+intake entry keeps them all under `suggestions`. He says the first 10 aloud (`SUGGEST_MAX`);
+`suggestions_more` counts the rest, which stay listed. A clarifying question keeps the draft
+with it (`PENDING`) until it is answered or expires.
 
 For every request he keeps:
 
@@ -227,3 +245,5 @@ checks that the acknowledgment comes back within a second, that the final result
 lead that never answers is reported as no answer.
 `tools/test-shift-file.py` covers filing a ticket: the `file_item` intent, its refusals and its one
 question, and the filing handed to a stand-in lead once, recorded and said as a filed tracker item.
+`tools/test-draft-suggestions.py` covers a draft with extras: filed without them, and the extras
+listed, said and recorded as suggestions.

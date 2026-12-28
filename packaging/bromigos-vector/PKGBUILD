@@ -64,6 +64,9 @@ check() {
   # "file a ticket for ...": the file_item intent, handed to a stand-in lead once as a tracker item
   # (standard library only; .github/workflows/tests.yml doesn't run it yet)
   python tools/test-shift-file.py
+  # a draft's extras become suggestions: only his request reaches a stand-in lead
+  # (standard library only; .github/workflows/tests.yml doesn't run it yet)
+  python tools/test-draft-suggestions.py
 }
 
 package() {

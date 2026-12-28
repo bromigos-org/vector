@@ -60,6 +60,20 @@ def check(words, draft):
                removed=[t for i, t in enumerate(found) if i != match])
     return out
 
+
+def suggestions(words, draft):
+    """What the check took out of `draft`, as suggestions for Sir to choose: every removed item
+    in the draft's order, each once, without a repeated copy of his own request (that is no
+    extra). Nothing here is done; the caller files only his words and shows these."""
+    want = str(words or "").strip()
+    out, seen = [], set()
+    for t in check(words, draft)["removed"]:
+        if t != want and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
 def main():
     """Review two UTF-8 text files at the terminal and print only the approved text."""
     import argparse

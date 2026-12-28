@@ -492,6 +492,10 @@ He reads your fleet's jobs and acts on them for you ([shift.md](shift.md)). The 
 - `shift_act` takes no arguments. It reads your latest words (`tools.LAST_USER_TEXT`), so
   the model can't hand it words, and neither can another session, a ghost, a terminal pane,
   a tool's output or an attachment. Words from anywhere but your own turn are information.
+- `shift_draft` takes the model's write-up of new work or a ticket, and nothing more. It acts
+  on your latest words too, does nothing but new work or a ticket, and the write-up never
+  acts: the draft scope check (`holo/vector/scope.py`) hands on only your request, and every
+  other item comes back as a suggestion.
 - Your words are parsed by fixed rules. A request that could mean two things gets one short
   question, and only your answer settles it.
 - Money, secrets and arming are refused before anything is sent. A stop is never refused.
@@ -716,6 +720,7 @@ All of these are under `~/.local/state/bromigos/`.
 | `tools/test-create.py` | Free creation never reaching a paid provider |
 | `tools/test-devflow.py` | His clones, his account, and the merge tool's refusals, in a throwaway home |
 | `tools/test-draft-scope.py` | Drafts keep to your words: only the item that is exactly your request approved, extra items dropped, nothing approved when a step is left out |
+| `tools/test-draft-suggestions.py` | A draft's extras become suggestions: only your request reaches the lead, every other item is offered, and the drafting tool never stops, steers or switches anything off |
 | `tools/test-draft-scope-limit.py` | No item limit: a draft is read to its last line, and an item appended after it is dropped, at lengths up to 20,000 lines |
 | `tools/test-claude.py` | Claude Code's records: read only, the allowlist, the redactor against every token shape, follow mode, what the phone gets |
 

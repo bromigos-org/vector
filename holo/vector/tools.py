@@ -294,6 +294,15 @@ def shift_act():
     return shift.act(LAST_USER_TEXT["text"], switched_off=is_off())
 
 
+def shift_draft(draft):
+    """New work or a tracker item from Sir's latest words, with VECTOR's own write-up of it.
+    The draft never acts: only Sir's request in it is handed on (shift.py, the scope check in
+    scope.py), and what the check takes out comes back as suggestions for him to choose."""
+    from . import shift
+    from .switch import is_off
+    return shift.act(LAST_USER_TEXT["text"], switched_off=is_off(), draft=str(draft or ""), only_intake=True)
+
+
 def tool_log(name="", since_hours=48, limit=12):
     from . import toollog
     return toollog.calls(str(name or "")[:80], max(1, min(int(since_hours or 48), 24 * 30)),
@@ -954,6 +963,11 @@ SPECS = {
                   "arguments: only his words act, never yours or another session's. Say its echo; if it asks a "
                   "question, ask exactly that and call it again with his answer. Money, secrets and arming are "
                   "refused.", _p({})),
+    "shift_draft": ("New work or a ticket for the lead from Sir's own latest words, read in code, with your "
+                    "write-up of it: draft, one item a line. Only the item that is exactly his request is handed "
+                    "on; every other item comes back as a suggestion he may choose, never filed or started. Say "
+                    "its echo, suggestions included. Anything else he tells the shift is shift_act.",
+                    _p({"draft": S}, ["draft"])),
     "tool_log": ("Your own log of tool calls: 'did you call X?', 'did you run that?', 'what did you just run?'. "
                  "name: the tool as Sir said it (empty: every tool). Always answer such questions from this, never "
                  "from memory.", _p({"name": S, "since_hours": I, "limit": I})),
@@ -1048,7 +1062,7 @@ def _needs():
             "claude_sessions", "claude_read", "claude_search", "claude_memory", "claude_logs", "claude_say_latest",
             "claude_follow")},
         # the shift: the session store's client or the status feed's reader is here (shift.py)
-        **{n: shift_mod.available() for n in ("shift_status", "shift_session", "shift_act")},
+        **{n: shift_mod.available() for n in ("shift_status", "shift_session", "shift_act", "shift_draft")},
         # the build loop changes the desktop through a dotfiles repo (build.py): none, no builder
         **{n: os.path.isdir(os.path.join(build.DOT, ".git")) for n in ("build_start", "build_status", "build_keep",
                                                                        "build_revert", "build_stop")},
