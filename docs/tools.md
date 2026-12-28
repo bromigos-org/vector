@@ -148,6 +148,7 @@ request that touches his limits. [safety.md](safety.md#his-pull-requests) has th
 | `shift_status` | What the ghosts are doing, what's stuck, what needs you, what the ghosts are asking (their open requests, read aloud; a reserved one goes to your phone), and what you asked for, from the session store or the fleet's status feed. Every job is cited by its id. He never answers a request |
 | `shift_session` | One job: its state, where it can be stopped, paused or steered, and its events |
 | `shift_act` | Does what your own latest words ask: new work for the lead, a tracker item to file, steer, pause, stop a job, stop a company's shift, or VECTOR off. It takes no arguments |
+| `shift_draft` | New work or a ticket from your own latest words, with his write-up of it: only your request is handed on, and what the draft scope check took out of his write-up comes back as suggestions for you to choose |
 | `tool_log` | Answers "did you call X?" from his log of tool calls, never from memory |
 
 [shift.md](shift.md) has the details: the intents, the one clarifying question, the

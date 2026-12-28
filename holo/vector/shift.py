@@ -31,6 +31,11 @@ What his words may do (intents.py parses them; this file acts):
   file_item     a tracker item: the same intake, its text "File a tracker item: <his words>", so the
                 lead files it (a desk's words are a proposal at most); same dedupe, ledger and echo
                 rules as queue, kept apart from a queue of the same words.
+  a draft       for queue and file_item VECTOR may pass his own write-up of the work (the tool
+                shift_draft). It never acts: the scope check (scope.py) runs on it against Sir's
+                request, only his request is handed to the lead, and every item the check took
+                out comes back as `suggestions` (said in the echo, kept in the ledger) for Sir to
+                choose by saying it himself.
   steer, pause  where the job's session says they go (capabilities). A fleet run takes
                 neither mid-run: he says so and offers a stop.
   stop_job      a fleet task: the start label comes off (`agent-ready`, through your gh
@@ -776,8 +781,45 @@ def _clean_goal(goal):
 FILE_PREFIX = "File a tracker item: "     # what tells the lead a filing is a tracker item, not work to start
 
 
-def _intake(intent, shift, cfg, now):
-    """New work (queue) or a tracker item (file_item) for the company's lead."""
+SUGGEST_MAX = 10                # suggestions said and returned at most; the rest are counted
+
+
+def _suggestions(intent, draft):
+    """What the scope check took out of VECTOR's draft (scope.suggestions), against Sir's
+    request (the goal he said, else his words): redacted, each at most 500 characters, at most
+    SUGGEST_MAX of them, and how many more there were."""
+    if not str(draft or "").strip():
+        return [], 0
+    from . import scope
+    want = intent.goal or intent.words
+    # The goal he said may be normalised (a queue's is lower case, intents.norm): an item that
+    # is his request in other case is no extra. Only his goal is filed either way.
+    got = [g for g in (_clean_goal(t) for t in scope.suggestions(want, draft)
+                       if intents.norm(t) != intents.norm(want)) if g]
+    got = list(dict.fromkeys(got))
+    return got[:SUGGEST_MAX], max(0, len(got) - SUGGEST_MAX)
+
+
+def _offer(res, sugg, more):
+    """The suggestions ride on the result: listed, and added to the echo he hears."""
+    if not sugg or not isinstance(res, dict) or "echo" not in res:
+        return res
+    line = (" Left out of it, as suggestions (ask for one and I'll hand it on): " + "; ".join(s[:120] for s in sugg)
+            + (f"; and {more} more" if more else "") + ".")
+    res = dict(res, suggestions=sugg, suggestions_more=more, echo=res["echo"] + line)
+    res["say"] = (res.get("say") or "") + line + " The suggestions are offered, not done."
+    return res
+
+
+def _intake(intent, shift, cfg, now, draft=""):
+    """New work (queue) or a tracker item (file_item) for the company's lead. A draft of
+    VECTOR's own is checked (scope.py): only Sir's request goes to the lead, and the draft's
+    extras come back as suggestions."""
+    sugg, more = _suggestions(intent, draft)
+    return _offer(_intake_goal(intent, shift, cfg, now, sugg), sugg, more)
+
+
+def _intake_goal(intent, shift, cfg, now, sugg=()):
     what = "file_item" if intent.kind == "file_item" else "queue"
     name, basis, q = _company(intent, shift, cfg)
     if q:
@@ -799,6 +841,8 @@ def _intake(intent, shift, cfg, now):
     assumed = f" (assumed {name}; say if it's another)" if basis == "assumed" else ""
     entry = dict(kind="intake", ts=now, ref=ref, digest=digest, company=name, basis=basis, quote=goal,
                  channel="vector-desktop", intent=what)
+    if sugg:
+        entry["suggestions"] = list(sugg)
     text = FILE_PREFIX + goal if what == "file_item" else goal
     if not (lead.get("lead_url") and lead.get("lead_token_file")):
         return _receipt(entry, "not_sent", "", "", assumed, goal)
@@ -979,12 +1023,15 @@ WHILE_OFF = ("status", "did_you_call", "show_me", "stop_job", "stop_company", "v
              "answer")
 
 
-def act(text, provenance=intents.OWNER, shift=None, now=None, switched_off=False):
+def act(text, provenance=intents.OWNER, shift=None, now=None, switched_off=False, draft="", only_intake=False):
     """Sir's words -> what was done, asked or refused, with the echo to say. Only provenance
     OWNER acts; the tool passes Sir's latest words (tools.LAST_USER_TEXT), never its arguments.
     switched_off: the emergency switch is off; then only reading and stopping go through.
-    A lead's answer that came after its acknowledgment rides along once, as `lead_answers`."""
-    res = _act(text, provenance, shift, now, switched_off)
+    A lead's answer that came after its acknowledgment rides along once, as `lead_answers`.
+    draft: VECTOR's own write-up of new work or a tracker item; only Sir's request in it is
+    filed, and what the scope check took out comes back as `suggestions` (_intake).
+    only_intake: the drafting tool's call; his words do nothing but new work or a tracker item."""
+    res = _act(text, provenance, shift, now, switched_off, draft, only_intake)
     late = take_arrived() if isinstance(res, dict) else []
     unsaid = [a["echo"] for a in late if not a["spoken"]]
     if late:
@@ -994,7 +1041,11 @@ def act(text, provenance=intents.OWNER, shift=None, now=None, switched_off=False
     return res
 
 
-def _act(text, provenance, shift, now, switched_off):
+DRAFT_ONLY = ("Not done: a draft is only for new work or a ticket. Anything else he tells the shift is "
+              "shift_act, with no draft.")
+
+
+def _act(text, provenance, shift, now, switched_off, draft="", only_intake=False):
     now = time.time() if now is None else now
     cfg = settings()
     known = {n: c["aliases"] for n, c in cfg["companies"].items()}
@@ -1010,6 +1061,10 @@ def _act(text, provenance, shift, now, switched_off):
         except Exception as e:  # noqa: BLE001  (a parse that breaks is no intent, never an action)
             return {"intent": "none", "error": type(e).__name__}
     k = it.kind
+    if only_intake and (k in ("steer", "pause", "stop_job", "stop_company", "vector_off", "show_me")
+                        or (k == "queue" and it.target)):
+        return {"intent": k, "done": False, "refused": DRAFT_ONLY,
+                "say": "Nothing was done. Call shift_act, with no draft, for his words instead."}
     if switched_off and k not in WHILE_OFF:
         return {"intent": k, "refused": "I'm switched off: I can still read the shift and stop things, nothing else.",
                 "say": "Say exactly: I'm switched off: I can still read the shift and stop things, nothing else."}
@@ -1062,7 +1117,7 @@ def _act(text, provenance, shift, now, switched_off):
     if k == "queue":
         if it.target:
             return _not_mid_run(it, s["rows"], "queue")
-        return _intake(it, s, cfg, now)
+        return _intake(it, s, cfg, now, draft)
     if k == "file_item":
-        return _intake(it, s, cfg, now)
+        return _intake(it, s, cfg, now, draft)
     return {"intent": k, "say": "Answer him as you would have."}
