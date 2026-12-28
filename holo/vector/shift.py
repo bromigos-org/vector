@@ -786,17 +786,24 @@ SUGGEST_MAX = 10                # suggestions said aloud at most; every one is l
 
 def _suggestions(intent, draft):
     """What the scope check took out of VECTOR's draft (scope.suggestions), against Sir's
-    request (the goal he said, else his words): every one, redacted, each at most 500
-    characters, in the draft's order."""
+    request (the goal he said, else his words): every one, redacted and on one line, in full and
+    in the draft's order. Only the echo he hears cuts them short (_offer); two items that differ
+    only past the cut both stay, as scope.suggestions keeps each distinct item once."""
     if not str(draft or "").strip():
         return []
     from . import scope
+    from .redact import redact
     want = intent.goal or intent.words
     # The goal he said may be normalised (a queue's is lower case, intents.norm): an item that
     # is his request in other case is no extra. Only his goal is filed either way.
-    got = [g for g in (_clean_goal(t) for t in scope.suggestions(want, draft)
-                       if intents.norm(t) != intents.norm(want)) if g]
-    return list(dict.fromkeys(got))
+    got = []
+    for t in scope.suggestions(want, draft):
+        if intents.norm(t) != intents.norm(want):
+            g = redact(t)
+            g = _clean(g, len(g) + 1)
+            if g:
+                got.append(g)
+    return got
 
 
 def _offer(res, sugg):

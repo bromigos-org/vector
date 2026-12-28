@@ -231,6 +231,28 @@ ok(r.get("suggestions_more") == 5 and many[CAP - 1] in r["echo"] and many[CAP] n
    and "and 5 more, listed" in r["echo"], f"many extras: {CAP} said aloud, the other 5 named as listed", r.get("echo"))
 e = ledger()[-1]
 ok(e.get("suggestions") == many, f"many extras: the ledger keeps all {len(many)}", len(e.get("suggestions") or []))
+GOAL5Q = "add a disk usage gauge to my panel"
+many_q = [f"Also add gauge number {i}." for i in range(1, CAP + 4)]
+n = len(SEEN)
+r = drafted(f"queue {GOAL5Q} for example-co", now=5050.0, draft="\n".join([GOAL5Q] + many_q))
+ok(r["intent"] == "queue" and len(SEEN) == n + 1 and SEEN[-1]["text"] == GOAL5Q.lower()
+   and not any(x.lower() in sent_text().lower() for x in many_q),
+   f"new work with {len(many_q)} extras: only his request goes to the lead", SEEN[-1:])
+ok(r.get("suggestions") == many_q and ledger()[-1].get("suggestions") == many_q,
+   f"new work with {len(many_q)} extras: every one in the result and the ledger", len(r.get("suggestions") or []))
+ok(r.get("suggestions_more") == len(many_q) - CAP and many_q[CAP - 1] in r["echo"] and many_q[CAP] not in r["echo"]
+   and f"and {len(many_q) - CAP} more, listed" in r["echo"],
+   f"new work with {len(many_q)} extras: {CAP} said aloud, the rest counted", r.get("echo"))
+
+GOAL5L = "the lock screen clock"
+stem = "Also rework the lock screen " + "and its widgets " * 40      # longer than any cut (600+ characters)
+long_a, long_b = stem + "with a blue theme.", stem + "with a red theme."
+r = drafted(f"file a ticket for {GOAL5L} for example-co", now=5070.0, draft="\n".join([GOAL5L, long_a, long_b]))
+ok(r.get("suggestions") == [" ".join(long_a.split()), " ".join(long_b.split())]
+   and ledger()[-1].get("suggestions") == r.get("suggestions"),
+   "two long extras alike in their first 600 characters both stay, in full, in the result and the ledger",
+   [len(s) for s in r.get("suggestions") or []])
+
 GOAL5B = "the dock has no clock"
 lots = [f"Also add widget number {i}." for i in range(1, 2001)]
 r = drafted(f"file a ticket for {GOAL5B} for example-co", now=5100.0, draft="\n".join(lots + [GOAL5B]))

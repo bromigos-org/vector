@@ -140,7 +140,7 @@ along.
 For power users: the drafting tool is `shift_draft(draft)`, one item a line. It reads your
 latest words like `shift_act`, does only new work or a tracker item (anything else is refused
 and goes to `shift_act`), and runs `holo/vector/scope.py`. The result carries every one in
-`suggestions` (redacted, each at most 500 characters, in the draft's order), and the ledger's
+`suggestions` (redacted, on one line, each in full and in the draft's order; only what he hears is cut short), and the ledger's
 intake entry keeps them all under `suggestions`. He says the first 10 aloud (`SUGGEST_MAX`);
 `suggestions_more` counts the rest, which stay listed. A clarifying question keeps the draft
 with it (`PENDING`) until it is answered or expires.
