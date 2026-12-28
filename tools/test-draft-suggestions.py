@@ -258,6 +258,20 @@ ok(r["intent"] == "file_item" and SEEN[-1]["text"] == "File a tracker item: " + 
    and r.get("suggestions") == ["Also change the font."],
    "after the what-should-it-say question, his answer is filed and the extra is a suggestion", r)
 
+GOAL8 = "the login page spinner"
+many8 = [f"Also build extra number {i}." for i in range(1, CAP + 8)]
+n = len(SEEN)
+r = drafted(f"file a ticket for {GOAL8}", now=5400.0, draft="\n".join([GOAL8] + many8))
+ok(r["intent"] == "clarify" and len(SEEN) == n, f"{len(many8)} extras and no company: one question, nothing filed", r)
+r = shift.act("example-co", now=5401.0)
+ok(r["intent"] == "file_item" and len(SEEN) == n + 1 and SEEN[-1]["text"] == "File a tracker item: " + GOAL8
+   and not any(x in sent_text() for x in many8), f"after the question, {len(many8)} extras: only his request filed",
+   SEEN[-1:])
+ok(r.get("suggestions") == many8 and ledger()[-1].get("suggestions") == many8
+   and r.get("suggestions_more") == len(many8) - CAP and many8[CAP - 1] in r["echo"] and many8[CAP] not in r["echo"],
+   f"after the question, all {len(many8)} extras are suggestions in the result and the ledger, {CAP} said aloud",
+   (len(r.get("suggestions") or []), r.get("suggestions_more")))
+
 import time  # noqa: E402               # the question's clock: _ask stamps it with time.time()
 t0 = time.time()
 r = drafted(f"file a ticket for {GOAL6} again", now=t0, draft="- Also a stale extra.")
