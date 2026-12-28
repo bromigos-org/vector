@@ -66,9 +66,10 @@ def suggestions(words, draft):
     in the draft's order, each once, without a repeated copy of his own request (that is no
     extra). Nothing here is done; the caller files only his words and shows these."""
     want = str(words or "").strip()
-    out = []
+    out, seen = [], set()
     for t in check(words, draft)["removed"]:
-        if t != want and t not in out:
+        if t != want and t not in seen:
+            seen.add(t)
             out.append(t)
     return out
 

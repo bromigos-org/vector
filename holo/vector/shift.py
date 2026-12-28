@@ -89,7 +89,7 @@ _GH_PULL = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-
 START_LABEL = "agent-ready"
 SWITCH_VAR = "AGENTS_ENABLED"
 
-PENDING = {"intent": None, "at": 0.0}
+PENDING = {"intent": None, "at": 0.0, "draft": ""}   # draft: VECTOR's draft waits with the question
 _LEDGER_LOCK = threading.Lock()
 LAST = {"cited": None}          # the one session he cited last: "stop that"
 
@@ -781,32 +781,34 @@ def _clean_goal(goal):
 FILE_PREFIX = "File a tracker item: "     # what tells the lead a filing is a tracker item, not work to start
 
 
-SUGGEST_MAX = 10                # suggestions said and returned at most; the rest are counted
+SUGGEST_MAX = 10                # suggestions said aloud at most; every one is listed and kept
 
 
 def _suggestions(intent, draft):
     """What the scope check took out of VECTOR's draft (scope.suggestions), against Sir's
-    request (the goal he said, else his words): redacted, each at most 500 characters, at most
-    SUGGEST_MAX of them, and how many more there were."""
+    request (the goal he said, else his words): every one, redacted, each at most 500
+    characters, in the draft's order."""
     if not str(draft or "").strip():
-        return [], 0
+        return []
     from . import scope
     want = intent.goal or intent.words
     # The goal he said may be normalised (a queue's is lower case, intents.norm): an item that
     # is his request in other case is no extra. Only his goal is filed either way.
     got = [g for g in (_clean_goal(t) for t in scope.suggestions(want, draft)
                        if intents.norm(t) != intents.norm(want)) if g]
-    got = list(dict.fromkeys(got))
-    return got[:SUGGEST_MAX], max(0, len(got) - SUGGEST_MAX)
+    return list(dict.fromkeys(got))
 
 
-def _offer(res, sugg, more):
-    """The suggestions ride on the result: listed, and added to the echo he hears."""
+def _offer(res, sugg):
+    """The suggestions ride on the result, every one listed; the echo he hears says the first
+    SUGGEST_MAX and how many more are listed (suggestions_more)."""
     if not sugg or not isinstance(res, dict) or "echo" not in res:
         return res
-    line = (" Left out of it, as suggestions (ask for one and I'll hand it on): " + "; ".join(s[:120] for s in sugg)
-            + (f"; and {more} more" if more else "") + ".")
-    res = dict(res, suggestions=sugg, suggestions_more=more, echo=res["echo"] + line)
+    more = max(0, len(sugg) - SUGGEST_MAX)
+    line = (" Left out of it, as suggestions (ask for one and I'll hand it on): "
+            + "; ".join(s[:120] for s in sugg[:SUGGEST_MAX])
+            + (f"; and {more} more, listed" if more else "") + ".")
+    res = dict(res, suggestions=list(sugg), suggestions_more=more, echo=res["echo"] + line)
     res["say"] = (res.get("say") or "") + line + " The suggestions are offered, not done."
     return res
 
@@ -814,9 +816,13 @@ def _offer(res, sugg, more):
 def _intake(intent, shift, cfg, now, draft=""):
     """New work (queue) or a tracker item (file_item) for the company's lead. A draft of
     VECTOR's own is checked (scope.py): only Sir's request goes to the lead, and the draft's
-    extras come back as suggestions."""
-    sugg, more = _suggestions(intent, draft)
-    return _offer(_intake_goal(intent, shift, cfg, now, sugg), sugg, more)
+    extras come back as suggestions. A question asked first (which company, what it should say)
+    keeps the draft for his answer (PENDING), so the suggestions come with the filing."""
+    sugg = _suggestions(intent, draft)
+    res = _intake_goal(intent, shift, cfg, now, sugg)
+    if isinstance(res, dict) and res.get("intent") == "clarify" and PENDING["intent"] is not None:
+        PENDING["draft"] = str(draft or "")
+    return _offer(res, sugg)
 
 
 def _intake_goal(intent, shift, cfg, now, sugg=()):
@@ -1054,7 +1060,9 @@ def _act(text, provenance, shift, now, switched_off, draft="", only_intake=False
     it = None
     if PENDING["intent"] is not None and now - PENDING["at"] < PENDING_S:
         it = intents.answer(PENDING["intent"], text, provenance, known)
-    PENDING.update(intent=None, at=0.0)
+        if it is not None and not draft:
+            draft = PENDING.get("draft") or ""      # his answer files the request the draft was for
+    PENDING.update(intent=None, at=0.0, draft="")
     if it is None:
         try:
             it = intents.classify(text, provenance, known)
@@ -1083,7 +1091,7 @@ def _act(text, provenance, shift, now, switched_off, draft="", only_intake=False
             return {"intent": "cancelled", "say": "Say: Left as it is."}
         return {"intent": "none", "say": "Nothing about the shift: answer him as you would have."}
     if k == "clarify":
-        PENDING.update(intent=it, at=now)
+        PENDING.update(intent=it, at=now, draft=str(draft or ""))
         return {"intent": "clarify", "asked": it.question, "say": "Ask exactly this, nothing more, and wait: " + it.question}
     if k == "did_you_call":
         from . import toollog

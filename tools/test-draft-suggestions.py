@@ -217,16 +217,54 @@ ok(len(SEEN) == 4 and "suggestions" not in r and "suggestion" not in r["echo"],
 r = shift.act("file a ticket for the dock icons blur on hidpi for example-co", now=4100.0)
 ok(len(SEEN) == 5 and "suggestions" not in r, "no draft at all: filed as before, no suggestions", r)
 
-# ------------------------------------------------------------------ 5. many extras: listed up to the cap, the rest counted
+# ------------------------------------------------------------------ 5. many extras: every one kept, the first CAP said
 GOAL5 = "the settings page has no search"
-CAP = 10                                 # CAP, the documented cap (docs/shift.md)
-ok(getattr(shift, "SUGGEST_MAX", None) == CAP, f"the shift lists at most {CAP} suggestions")
+CAP = 10                                 # shift.SUGGEST_MAX, how many he says aloud (docs/shift.md)
+ok(getattr(shift, "SUGGEST_MAX", None) == CAP, f"the shift says at most {CAP} suggestions aloud")
 many = [f"Also add feature number {i}." for i in range(1, CAP + 6)]
 r = drafted(f"file a ticket for {GOAL5} for example-co", now=5000.0,
-              draft="\n".join([GOAL5] + many))
+            draft="\n".join([GOAL5] + many))
 ok(len(SEEN) == 6 and SEEN[-1]["text"] == "File a tracker item: " + GOAL5, "many extras: still only his request filed")
-ok(r.get("suggestions") == many[:CAP] and r.get("suggestions_more") == 5 and "and 5 more" in r["echo"],
-   f"many extras: {CAP} listed, the other 5 counted", r.get("suggestions_more"))
+ok(r.get("suggestions") == many, f"many extras: all {len(many)} are listed as suggestions, none dropped",
+   len(r.get("suggestions") or []))
+ok(r.get("suggestions_more") == 5 and many[CAP - 1] in r["echo"] and many[CAP] not in r["echo"]
+   and "and 5 more, listed" in r["echo"], f"many extras: {CAP} said aloud, the other 5 named as listed", r.get("echo"))
+e = ledger()[-1]
+ok(e.get("suggestions") == many, f"many extras: the ledger keeps all {len(many)}", len(e.get("suggestions") or []))
+GOAL5B = "the dock has no clock"
+lots = [f"Also add widget number {i}." for i in range(1, 2001)]
+r = drafted(f"file a ticket for {GOAL5B} for example-co", now=5100.0, draft="\n".join(lots + [GOAL5B]))
+ok(r.get("suggestions") == lots and ledger()[-1].get("suggestions") == lots,
+   "2,000 extras: every one is in the result and the ledger, in the draft's order", len(r.get("suggestions") or []))
+
+# ------------------------------------------------------------------ 5b. a question first: the suggestions come with the answer
+GOAL6 = "the header"
+n = len(SEEN)
+r = drafted(f"file a ticket for {GOAL6}", now=5200.0, draft=f"- {GOAL6}\n- Also redo the footer.")
+ok(r["intent"] == "clarify" and "Which company" in r["asked"] and len(SEEN) == n,
+   "no company named: one question, nothing filed yet", r)
+r = shift.act("example-co", now=5201.0)           # his answer goes through shift_act, with no draft
+ok(r["intent"] == "file_item" and len(SEEN) == n + 1 and SEEN[-1]["text"] == "File a tracker item: " + GOAL6,
+   "his answer files only his request", SEEN[-1:])
+ok(r.get("suggestions") == ["Also redo the footer."] and "Also redo the footer." in r.get("echo", "")
+   and ledger()[-1].get("suggestions") == ["Also redo the footer."],
+   "after the company question, the draft's extra is still a suggestion (result, echo, ledger)", r)
+
+GOAL7 = "the about page typo"
+r = drafted("file a ticket", now=5300.0, draft=f"- {GOAL7}\n- Also change the font.")
+ok(r["intent"] == "clarify" and "What should the ticket say" in r["asked"], "no goal said: one question", r)
+r = shift.act(f"{GOAL7}, for example-co", now=5301.0)
+ok(r["intent"] == "file_item" and SEEN[-1]["text"] == "File a tracker item: " + GOAL7
+   and r.get("suggestions") == ["Also change the font."],
+   "after the what-should-it-say question, his answer is filed and the extra is a suggestion", r)
+
+import time  # noqa: E402               # the question's clock: _ask stamps it with time.time()
+t0 = time.time()
+r = drafted(f"file a ticket for {GOAL6} again", now=t0, draft="- Also a stale extra.")
+ok(r["intent"] == "clarify", "another question with a draft", r)
+r = shift.act("file a ticket for the stale weather card for example-co", now=t0 + shift.PENDING_S + 1)
+ok("suggestions" not in r and shift.PENDING.get("draft", "") == "",
+   "an expired question's draft is dropped: a later filing carries none of it", r)
 
 # ------------------------------------------------------------------ 6. a draft only files: it never stops, steers or switches off
 OFF_CALLS, GH_CALLS = [], []
