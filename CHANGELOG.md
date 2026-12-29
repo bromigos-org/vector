@@ -10,9 +10,9 @@ This repository's history starts at 0.1.2. The commits before it, which the link
 <!-- releases: tools/release/release.py adds each release below this line, newest first -->
 
 ## [0.1.10] - 2026-12-28
-<!-- release: 0.1.10-rc2 -->
+<!-- release: 0.1.10-rc3 -->
 
-Release candidate v0.1.10-rc2.
+Release candidate v0.1.10-rc3.
 
 Since v0.1.9. Released with bromigOS 0.1.10 (its notes: bromigOS's manual, What's new).
 
