@@ -13,6 +13,8 @@ Sources (all local, read only; nothing here ever reads memory text, commands or 
   ~/.local/state/bromigos/nolgia-spend.jsonl   nolgia credits spent
   ~/.local/state/bromigos/evals/latest.json    the newest eval run
   nvidia-smi, /proc                            VRAM, voice server and daemon up/down
+  ~/.local/state/bromigos/nightly/<job>.json   result and timing of each nightly job enrolled in
+                                               tools/nightly_status.py (ENROLLED), and no other
 The chat log is read from its start, so counters are all-time and survive a restart of the
 exporter; the event feed lives on tmpfs and starts over at boot (Prometheus handles that).
 Evals never appear in the live series: they write their own chat log and event feed.
@@ -28,6 +30,8 @@ import time
 
 from prometheus_client import Counter, Histogram, start_http_server
 from prometheus_client.core import REGISTRY, GaugeMetricFamily
+
+import nightly_status  # tools/: the enrolled nightly jobs' status files
 
 HOME = os.path.expanduser("~")
 STATE = os.path.join(HOME, ".local/state/bromigos")
@@ -228,6 +232,16 @@ class Gauges:
             yield v
         yield from self._nolgia()
         yield from self._evals()
+        yield from self._nightly()
+
+    def _nightly(self):
+        fams = {}
+        for name, labels, value in nightly_status.all_series():
+            f = fams.get(name)
+            if f is None:
+                f = fams[name] = GaugeMetricFamily(name, nightly_status.HELP[name], labels=list(labels))
+            f.add_metric([labels[k] for k in labels], value)
+        yield from fams.values()
 
     def _nolgia(self):
         total = jobs = today = 0.0

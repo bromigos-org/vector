@@ -1,0 +1,6 @@
+{"job": "bromigos-kb-sync",
+ "attempt": {"started": 1767236400.0, "finished": 1767236460.0, "result": "crash: HTTPError 400 FIXTURE-ERROR-TEXT",
+             "error": "Traceback FIXTURE-ERROR-TEXT", "content": "[demo / README.md] FIXTURE-CONTENT-TEXT",
+             "writes": 0, "skipped": 0},
+ "last_success": {"started": 1767150000.0, "finished": 1767150390.0, "duration_s": 390.0,
+                  "note": "FIXTURE-CONTENT-TEXT"}}

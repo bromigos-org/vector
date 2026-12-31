@@ -1,0 +1,3 @@
+{"job": "bromigos-kb-sync",
+ "attempt": {"started": 1767236400.0, "finished": 1767236700.0, "result": "partial", "writes": 137, "skipped": 3},
+ "last_success": {"started": 1767150000.0, "finished": 1767150390.0, "duration_s": 390.0}}

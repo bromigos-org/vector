@@ -21,6 +21,11 @@ metadata {repo, path, heading, sha, url}. A chunk's key is sha1(space, repo, pat
 heading, n); the state file maps keys to Gnosis memory ids and content hashes, so a run
 adds new or changed chunks, deletes changed and vanished ones, and leaves the rest alone.
 Embeddings come from Gnosis's own model on the lab.
+
+A full run (no --space, no --dry-run) records its result and timing for the health board in
+~/.local/state/bromigos/nightly/bromigos-kb-sync.json (tools/nightly_status.py): "success" when
+every write landed, "partial" when it finished but Gnosis gave no memory id for some writes,
+"crash" when it stopped on an error. Only a success moves the last success forward.
 """
 import argparse
 import concurrent.futures as cf
@@ -38,6 +43,10 @@ import urllib.request
 HOME = os.path.expanduser("~")
 sys.path.insert(0, os.path.join(HOME, ".config/bromigos/lib"))
 import bromigos_private as PRIV  # noqa: E402  the operator's private values (empty on a fresh clone)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nightly_status  # noqa: E402  the result and timing the health exporter reports
+
+JOB = "bromigos-kb-sync"
 
 GATE = PRIV.url("gnosis_gate")                     # private: endpoints.gnosis_gate
 CA = os.path.join(HOME, ".config/homelab/homelab-ca.crt")
@@ -272,12 +281,40 @@ def scope(space):
             "user_id": space, "visibility": "agent_shared"}
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--space")
     ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.dry_run or a.space:          # not a full refresh: the board's status is left as it is
+        return sync(a)
+    try:
+        run = nightly_status.begin(JOB)
+    except nightly_status.Unreadable as e:     # left as it is: rewriting it would lose the last success
+        log(f"status not recorded: {e}; the status file is left as it is")
+        run = None
+    try:
+        writes, skipped = sync(a)
+    except BaseException:
+        record(run, "crash")
+        raise
+    record(run, "partial" if skipped else "success", writes=writes, skipped=skipped)
+
+
+def record(run, result, **counts):
+    """Finish this run's attempt on the board, unless its start could not be recorded."""
+    if run is None:
+        return
+    try:
+        nightly_status.finish(JOB, run, result, **counts)
+    except nightly_status.Unreadable as e:
+        log(f"status not recorded: {e}; the status file is left as it is")
+
+
+def sync(a):
+    """-> (writes made, writes skipped): a write is skipped when Gnosis answers without a memory id."""
     t0 = time.time()
+    writes = skipped = 0
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     try:
         with open(STATE) as f:
@@ -325,6 +362,9 @@ def main():
             for k, mid in ex.map(write, add):
                 if mid:
                     have[k] = {"id": mid, "hash": want[k]["hash"]}
+                    writes += 1
+                else:
+                    skipped += 1
                 done += 1
                 if done % 200 == 0:
                     log(space, f"{done}/{len(add)} written")
@@ -334,7 +374,8 @@ def main():
         state[space] = have
         with open(STATE, "w") as f:
             json.dump(state, f)
-    log("done", json.dumps(report), f"{time.time() - t0:.0f}s")
+    log("done", json.dumps(report), f"{time.time() - t0:.0f}s" + (f", {skipped} writes skipped" if skipped else ""))
+    return writes, skipped
 
 
 if __name__ == "__main__":
