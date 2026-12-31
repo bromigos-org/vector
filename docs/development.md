@@ -224,6 +224,10 @@ A run is `partial` when it exits normally but some writes didn't land (Gnosis ga
 memory id), and `crash` when it stops on an error. Only a `success` moves the last success
 forward, so a partial or crashed night still shows when the last complete one was. A run
 with `--space` or `--dry-run` isn't a full refresh and leaves the status as it was.
+A status file that's there but can't be read (refused, or half-written) is never rewritten,
+so its last success survives: the run still syncs and its log says `status not recorded`.
+Delete the file if it stays unreadable. A run that finishes after a newer one has started
+leaves the newer one's result and timing alone.
 `tools/test-nightly-status.py` checks all of this offline, with the fixtures in
 `tools/fixtures/nightly/`.
 

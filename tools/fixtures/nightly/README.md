@@ -2,7 +2,7 @@
 
 Status files of the nightly knowledge-base refresh (`bromigos-kb-sync`), in the shape
 `tools/nightly_status.py` writes them, for `tools/test-nightly-status.py`. Times are fixed;
-the test reads them at 2027-01-01 04:00 UTC (1767240000), an hour after the night's run started.
+the test reads them at 2026-01-01 04:00 UTC (1767240000), an hour after the night's run started.
 
 | File | Case |
 |---|---|

@@ -288,13 +288,27 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.dry_run or a.space:          # not a full refresh: the board's status is left as it is
         return sync(a)
-    nightly_status.begin(JOB)
+    try:
+        run = nightly_status.begin(JOB)
+    except nightly_status.Unreadable as e:     # left as it is: rewriting it would lose the last success
+        log(f"status not recorded: {e}; the status file is left as it is")
+        run = None
     try:
         writes, skipped = sync(a)
     except BaseException:
-        nightly_status.finish(JOB, "crash")
+        record(run, "crash")
         raise
-    nightly_status.finish(JOB, "partial" if skipped else "success", writes=writes, skipped=skipped)
+    record(run, "partial" if skipped else "success", writes=writes, skipped=skipped)
+
+
+def record(run, result, **counts):
+    """Finish this run's attempt on the board, unless its start could not be recorded."""
+    if run is None:
+        return
+    try:
+        nightly_status.finish(JOB, run, result, **counts)
+    except nightly_status.Unreadable as e:
+        log(f"status not recorded: {e}; the status file is left as it is")
 
 
 def sync(a):

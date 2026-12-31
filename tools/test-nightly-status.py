@@ -12,6 +12,10 @@ Two parts, both offline, in a throwaway home. Exit 1 on any failure.
 2. The fixtures in tools/fixtures/nightly/ (success, partial, crash, missed window, and no file for
    missing telemetry) through nightly_status.series, the exporter's metric builder: what each case
    reports, and that an unenrolled job's file, error text and content text never reach a series.
+3. The status file is never rewritten from a failed read: a status file that exists but can't be read
+   (a refused open, half-written JSON) is left exactly as it was, so its last success survives, and
+   kb-sync still syncs and says in its log that the status was not recorded. Overlapping runs: a run
+   that finishes after a newer one has started leaves the newer attempt's result and timing alone.
 
 The stand-in replaces urllib.request.urlopen inside kb-sync, so kb-sync's own Gnosis.call (its retries,
 its 404-on-DELETE rule) runs unchanged. It serves only the two routes kb-sync uses and refuses the rest
@@ -192,7 +196,7 @@ def kb_runs():
     ok(raised, "crash run still raises its error")
     ok(a3.get("result") == "crash" and a3.get("finished") is not None, "crash run is reported as a crash, with its timing", a3)
     ok(s3.get("last_success") == first, "crash run keeps the previous last success", s3)
-    ok(set(a3) == {"started", "finished", "result", "writes", "skipped"} and "refused" not in json.dumps(s3),
+    ok(set(a3) == {"started", "finished", "result", "writes", "skipped", "run"} and "refused" not in json.dumps(s3),
        "crash run's status holds no error text", s3)
 
     # 4. a later complete run moves last success again
@@ -303,8 +307,86 @@ def exporter():
        and "unenrolled" not in text, "the exporter serves the enrolled job's series and no other", text)
 
 
+def refused_open(target):
+    """builtins.open that refuses the one status file, as a permission or I/O error would."""
+    real = open
+
+    def fake(file, *a, **kw):
+        if os.path.abspath(str(file)) == os.path.abspath(target):
+            raise PermissionError(13, "Permission denied", str(file))
+        return real(file, *a, **kw)
+    return mock.patch("builtins.open", fake)
+
+
+def read_failures():
+    # straight through the module: a refused read and a half-written file each leave the file as it was
+    for case in ("refused", "half-written"):
+        root = tempfile.mkdtemp(dir=TMP)
+        shutil.copy(os.path.join(FIX, f"{JOB}-partial.json"), os.path.join(root, JOB + ".json"))
+        p = os.path.join(root, JOB + ".json")
+        if case == "half-written":
+            with open(p, "w") as f:
+                f.write('{"job": "bromigos-kb-sync", "attempt": {"started": 17672')
+        with open(p, "rb") as f:
+            before = f.read()
+        refused = []
+        for step in ("begin", "finish"):
+            try:
+                if case == "refused":
+                    with refused_open(p):
+                        (nightly_status.begin(JOB, root) if step == "begin"
+                         else nightly_status.finish(JOB, "1-1", "success", root=root))
+                else:
+                    (nightly_status.begin(JOB, root) if step == "begin"
+                     else nightly_status.finish(JOB, "1-1", "success", root=root))
+            except nightly_status.Unreadable:
+                refused.append(step)
+        with open(p, "rb") as f:
+            after = f.read()
+        ok(refused == ["begin", "finish"] and after == before,
+           f"a {case} status file is left as it was, last success included", (refused, after[:80]))
+
+    # through kb-sync: the read is refused at the start of the night; the sync still runs and says so
+    kb = load_kbsync()
+    gate = Gate()
+    p = kb.nightly_status.path(JOB)
+    with open(p, "rb") as f:
+        before = f.read()
+    held = json.loads(before).get("last_success")
+    readme("# Demo\n\n" + section(1, "lanterns") + section(4, "kites"))
+    with refused_open(p):
+        raised, out = run(kb, gate)
+    with open(p, "rb") as f:
+        after = f.read()
+    ok(not raised and after == before and held, "a refused status read can't erase the last success", after[:120])
+    ok("status not recorded" in out, "kb-sync says in its log that the status was not recorded", out[-300:])
+
+
+def overlap():
+    root = tempfile.mkdtemp(dir=TMP)
+    old = nightly_status.begin(JOB, root, now=1000.0)
+    nightly_status.finish(JOB, old, "success", root=root, now=1100.0)
+    a = nightly_status.begin(JOB, root, now=2000.0)
+    b = nightly_status.begin(JOB, root, now=2100.0)
+    nightly_status.finish(JOB, a, "crash", root=root, now=2200.0)
+    s = nightly_status.read(JOB, root) or {}
+    ok((s.get("attempt") or {}).get("started") == 2100.0 and (s.get("attempt") or {}).get("result") == "running",
+       "an older run finishing late leaves the newer attempt alone", s)
+    nightly_status.finish(JOB, b, "success", root=root, now=2500.0)
+    s = nightly_status.read(JOB, root) or {}
+    ok((s.get("attempt") or {}).get("result") == "success"
+       and (s.get("last_success") or {}).get("started") == 2100.0
+       and (s.get("last_success") or {}).get("duration_s") == 400.0,
+       "the newer run records its own result and timing", s)
+    nightly_status.finish(JOB, a, "success", root=root, now=2600.0)
+    ok((nightly_status.read(JOB, root) or {}).get("last_success", {}).get("started") == 2100.0,
+       "a superseded run can't move the last success either")
+
+
 kb_runs()
 fixtures()
+read_failures()
+overlap()
 exporter()
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'all passed' if not BAD[0] else f'{BAD[0]} failed'}")
