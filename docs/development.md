@@ -78,6 +78,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-memory.py` | His local memory's corrections: a note corrected once is recalled as its correction, by the original's words, and the original is left out (full text, embeddings and after a consolidation, a correction only in case included; a forget mid-recall shows one answer, not both; no model called). (CI runs it) |
 | `test-memory-identity.py` | His local memory tells an edited note from a replaced one: a note filed in its place under the same id, text and time but with another kind is refused by "correct that", "forget that" and a correction of a note found by its words, while an edit of the note itself is still corrected (no model called) |
 | `test-memory-nightly.py` | His local memory's nightly view: two corrections made in the last day and one older, and exactly the two are listed, each with its original quote as filed and its correction, by `memory corrections` too, and the same two after a consolidation (no model called) |
+| `test-nightly-status.py` | The nightly knowledge-base refresh on the health board: kb-sync's own runs against an offline Gnosis stand-in (success, partial, crash, and only a success moves the last success), and the fixtures for success, partial, crash, missed window and missing telemetry, with no unenrolled job, content or error text in the metrics |
 | `test-persona.py` | His persona and `set_profile`, with made-up names |
 | `test-state.py` | The voices and colour in his state file |
 | `test-shift-lead-async.py` | Queued work for a lead that takes 3 seconds: the acknowledgment within 1 second, the lead's outcome later (ledger, spoken, next turn), sent once, a lead that never answers said as no answer (a local stand-in lead, nothing reaches a lab; the package build runs it) |
@@ -196,6 +197,35 @@ start it. Once it runs as the user service `bromigos-vector-exporter`, `bromigos
 restarts it after the package upgrades (`packaging/bromigos-vector/restart.toml`, installed
 as `/usr/share/bromigos/restart.d/bromigos-vector.toml`; `tools/test-package-restartd.py`
 checks it).
+
+### Nightly jobs on the health board
+
+The exporter also reports the nightly jobs enrolled in `ENROLLED` in
+`tools/nightly_status.py`. Today that is one: the knowledge-base refresh,
+`bromigos-kb-sync` (`tools/kb-sync.py`). A job that isn't listed there is never reported.
+
+Each full run of an enrolled job writes its result and timing to
+`~/.local/state/bromigos/nightly/<job>.json`. The exporter reads only that file for each
+enrolled job: no log, no service list, no timer. The file holds numbers and a result word,
+never content or error text.
+
+| Metric | What it says |
+|---|---|
+| `vector_nightly_telemetry_present` | 1 when the job's status file is there and readable, 0 when it's missing |
+| `vector_nightly_last_attempt_result` | The latest run's result: `success`, `partial`, `crash` or `running` (1 on the one that holds) |
+| `vector_nightly_last_attempt_start_timestamp_seconds` | When the latest run started |
+| `vector_nightly_last_attempt_duration_seconds` | How long the latest finished run took |
+| `vector_nightly_last_attempt_skipped_writes` | Writes the latest run skipped |
+| `vector_nightly_window_missed` | 1 when no run has started within the job's window (26 hours for kb-sync) |
+| `vector_nightly_last_success_timestamp_seconds` | When the job last finished a complete refresh |
+| `vector_nightly_last_success_duration_seconds` | How long that complete refresh took |
+
+A run is `partial` when it exits normally but some writes didn't land (Gnosis gave no
+memory id), and `crash` when it stops on an error. Only a `success` moves the last success
+forward, so a partial or crashed night still shows when the last complete one was. A run
+with `--space` or `--dry-run` isn't a full refresh and leaves the status as it was.
+`tools/test-nightly-status.py` checks all of this offline, with the fixtures in
+`tools/fixtures/nightly/`.
 
 ## Writing docs and code here
 
