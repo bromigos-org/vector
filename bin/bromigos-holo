@@ -52,18 +52,63 @@ PY=/usr/bin/python3
 export PYDANTIC_AI_NO_BANNER=1
 mkdir -p "$STATE"
 
-send() {
-    "$PY" - "$SOCK" "$*" <<'EOF'
-import socket, sys
+# The daemon's socket client. It is the standard library only, so it runs on the system's
+# python, isolated and without site packages, as the switch does: a broken or slow brain venv
+# can't hold up a stop. Waiting is done inside it, every 50 ms, so a wait costs one interpreter
+# start and not one for every try: on a busy machine a start is most of what a verb takes.
+#   send CMD            sends CMD, prints the answer; exit 3: not running
+#   poll up|gone SECS   until the daemon answers (up) or no longer does (gone); exit 1: timed out
+#   stop CMD SECS       sends CMD (a stop) and prints the answer unless it is "ok", then polls
+#                       gone; exit 3: not running, 1: still running after SECS
+CLIENT=(/usr/bin/python3 -I -S -c '
+import socket, sys, time
+path, mode, args = sys.argv[1], sys.argv[2], sys.argv[3:]
+def ask(cmd):                      # the answer; OSError when nothing answers
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(6)
+    try:
+        s.connect(path)
+        s.sendall(cmd.encode())
+        return s.recv(65536).decode()
+    finally:
+        s.close()
+def answers():
+    try:
+        ask("status")
+        return True
+    except OSError:
+        return False
+def poll(up, secs):
+    end = time.monotonic() + secs
+    while answers() != up:
+        if time.monotonic() >= end:
+            return 1
+        time.sleep(0.05)
+    return 0
+if mode == "poll":
+    sys.exit(poll(args[0] == "up", float(args[1])))
 s = socket.socket(socket.AF_UNIX)
 s.settimeout(6)
 try:
-    s.connect(sys.argv[1])
+    s.connect(path)
 except OSError:
     sys.exit(3)
-s.sendall(sys.argv[2].encode())
-print(s.recv(65536).decode())
-EOF
+if mode == "send":
+    s.sendall(args[0].encode())
+    print(s.recv(65536).decode())
+    sys.exit(0)
+try:
+    s.sendall(args[0].encode())
+    r = s.recv(65536).decode()
+except OSError:                    # it went while it answered: the poll below sees it gone
+    r = "ok"
+s.close()
+if r != "ok":
+    print(r, flush=True)
+sys.exit(poll(False, float(args[1])))
+' "$SOCK")
+send() {
+    "${CLIENT[@]}" send "$*"
 }
 
 # His user service (packaging/bromigos-vector/bromigos-vector.service): the daemon in the
@@ -103,12 +148,7 @@ rotate_log() {
 
 # Waits up to $1 tenths of a second for the daemon to answer.
 wait_up() {
-    local _
-    for _ in $(seq 1 "$1"); do
-        send status >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    return 1
+    "${CLIENT[@]}" poll up "$(( $1 / 10 )).$(( $1 % 10 ))" 2>/dev/null
 }
 
 start() {
@@ -174,16 +214,16 @@ ready() {
 }
 
 # Stop the daemon: after a running turn (it waits 90 s at most), or at once with "now".
-# Returns once it has gone, so a start straight after starts a new one. The daemon exits
-# cleanly, so his service doesn't bring it back; the service is stopped too (unit_stop).
+# Returns once it has gone (0), so a start straight after starts a new one; 3: it wasn't
+# running. The client prints "stopping after the current turn" when the daemon says so. The
+# daemon exits cleanly, so his service doesn't bring it back; the service is stopped too.
 stop_daemon() {
-    local r
-    r="$(send stop ${1:+"$1"} 2>/dev/null)" || { unit_stop; return 0; }    # not running
-    [ "$r" = ok ] || echo "$r"                              # "stopping after the current turn"
-    for _ in $(seq 1 400); do
-        send status >/dev/null 2>&1 || { unit_stop; return 0; }
-        sleep 0.25
-    done
+    local rc
+    "${CLIENT[@]}" stop "stop${1:+ $1}" 100 2>/dev/null
+    rc=$?
+    case $rc in
+        0|3) unit_stop; return $rc ;;
+    esac
     echo "bromigos-holo: the daemon is still running (see $LOG)" >&2
     return 1
 }
@@ -358,10 +398,13 @@ EOF
     ready) ready ;;           # the service's ExecCondition (above)
     stop|restart)
         case "${2:-}" in "" | now) ;; *) echo "bromigos-holo $1 [now]" >&2; exit 2 ;; esac
+        stop_daemon "${2:-}"
+        rc=$?
+        [ $rc = 1 ] && exit 1                                   # still running
         if [ "$1" = stop ]; then
-            if send status >/dev/null 2>&1; then stop_daemon "${2:-}" && echo stopped; else unit_stop; echo "not running"; fi
+            [ $rc = 0 ] && echo stopped || echo "not running"
         else
-            stop_daemon "${2:-}" && start && echo started
+            start && echo started
         fi ;;
     log) tail -n 40 "$LOG" ;;
     setup) shift; setup "${1:-brain}" ;;
