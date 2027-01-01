@@ -59,53 +59,59 @@ mkdir -p "$STATE"
 #   send CMD            sends CMD, prints the answer; exit 3: not running
 #   poll up|gone SECS   until the daemon answers (up) or no longer does (gone); exit 1: timed out
 #   stop CMD SECS       sends CMD (a stop) and prints the answer unless it is "ok", then polls
-#                       gone; exit 3: not running, 1: still running after SECS
+#                       gone; exit 3: not running, 2: command failed, 1: still running
 CLIENT=(/usr/bin/python3 -I -S -c '
 import socket, sys, time
 path, mode, args = sys.argv[1], sys.argv[2], sys.argv[3:]
-def ask(cmd):                      # the answer; OSError when nothing answers
-    s = socket.socket(socket.AF_UNIX)
+def connect(s):
     s.settimeout(6)
     try:
         s.connect(path)
-        s.sendall(cmd.encode())
-        return s.recv(65536).decode()
-    finally:
-        s.close()
-def answers():
-    try:
-        ask("status")
-        return True
-    except OSError:
+    except (FileNotFoundError, ConnectionRefusedError):
         return False
+    return True
+def exchange(s, cmd):
+    s.sendall(cmd.encode())
+    return s.recv(65536).decode()
+def matches(up):
+    with socket.socket(socket.AF_UNIX) as s:
+        if not connect(s):
+            return not up
+        try:
+            reply = exchange(s, "status")
+        except (ConnectionResetError, BrokenPipeError):
+            # Shutdown can close a connection queued just before the listener goes.
+            # Require a refused or missing socket on the next probe.
+            return False
+        return up and bool(reply)
 def poll(up, secs):
     end = time.monotonic() + secs
-    while answers() != up:
+    while not matches(up):
         if time.monotonic() >= end:
             return 1
         time.sleep(0.05)
     return 0
-if mode == "poll":
-    sys.exit(poll(args[0] == "up", float(args[1])))
-s = socket.socket(socket.AF_UNIX)
-s.settimeout(6)
+def main():
+    if mode == "poll":
+        return poll(args[0] == "up", float(args[1]))
+    with socket.socket(socket.AF_UNIX) as s:
+        if not connect(s):
+            return 3
+        reply = exchange(s, args[0])
+    if mode == "send":
+        print(reply)
+        return 0
+    if reply == "stopping after the current turn":
+        print(reply, flush=True)
+    elif reply != "ok":
+        print("bromigos-holo: stop reply:", reply or "(no reply)", file=sys.stderr)
+        return 2
+    return poll(False, float(args[1]))
 try:
-    s.connect(path)
-except OSError:
-    sys.exit(3)
-if mode == "send":
-    s.sendall(args[0].encode())
-    print(s.recv(65536).decode())
-    sys.exit(0)
-try:
-    s.sendall(args[0].encode())
-    r = s.recv(65536).decode()
-except OSError:                    # it went while it answered: the poll below sees it gone
-    r = "ok"
-s.close()
-if r != "ok":
-    print(r, flush=True)
-sys.exit(poll(False, float(args[1])))
+    sys.exit(main())
+except (OSError, UnicodeError) as exc:
+    print(f"bromigos-holo: socket error: {exc}", file=sys.stderr)
+    sys.exit(2)
 ' "$SOCK")
 send() {
     "${CLIENT[@]}" send "$*"
@@ -219,10 +225,11 @@ ready() {
 # daemon exits cleanly, so his service doesn't bring it back; the service is stopped too.
 stop_daemon() {
     local rc
-    "${CLIENT[@]}" stop "stop${1:+ $1}" 100 2>/dev/null
+    "${CLIENT[@]}" stop "stop${1:+ $1}" 100
     rc=$?
     case $rc in
         0|3) unit_stop; return $rc ;;
+        2) return 1 ;;
     esac
     echo "bromigos-holo: the daemon is still running (see $LOG)" >&2
     return 1
