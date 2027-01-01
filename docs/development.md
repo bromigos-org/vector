@@ -88,6 +88,7 @@ to `main` (`.github/workflows/tests.yml`). VECTOR's merge tool waits for them.
 | `test-motion.py` | Reduced motion, without GL |
 | `test-launcher-entries.py` | The app launcher entries (the package build runs it) |
 | `test-launcher-verbs.py` | The launcher's `start`, `stop [now]`, `restart [now]`, `status` and usage (the package build runs it) |
+| `test-launcher-load.py [N]` | `test-launcher-verbs.py`, unchanged, with N busy loops (by default one per CPU it may use): the launcher's timings on a busy machine. On a shared machine that shows more CPUs than it has, give N above the real count. Not in CI |
 | `test-launcher-unit.py` | His user service, `bromigos-vector.service`: the unit's settings, `systemd-analyze --user verify`, and the launcher's start, stop, restart and status through it, against a stand-in systemctl (CI and the package build run it) |
 | `test-privacy-guard.py` | The privacy guard's sops check (the package build runs it) |
 | `test-draft-scope.py` | Drafts keep to your words: the exact-match check, offline (CI runs it) |
