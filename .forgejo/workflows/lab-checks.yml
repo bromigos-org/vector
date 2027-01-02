@@ -1,0 +1,113 @@
+name: Lab checks
+
+# What a change must pass on our own Git server (Forgejo) before it lands: the offline tests, the media list, and the
+# package's build with its check(). Forgejo reads this folder and none of .github/workflows; GitHub never reads this one.
+# Publishing the package stays at GitHub: main's copy starts packages.yml there.
+#
+# Left to GitHub after the landing, where main-watch.yml opens an issue for a red run:
+#   - what needs bubblewrap (his clone in his sandbox, test-sandbox.py): a job here may make no namespace, and those tests
+#     say "skip" for it;
+#   - the Den TV tools (test-tv-channels.py), which need a checkout of bromigOS;
+#   - the diagrams' rendering (a browser).
+#
+# candidate/** is the commit that would land, and its run decides. A landing waits for the jobs by name, and a skipped job
+# doesn't count: never rename one, give it an `if:`, or use `paths:`. No secret and no write.
+on:
+  push:
+    branches: ["agent/**", "builder/**", "candidate/**"]
+
+concurrency:
+  group: lab-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    name: Offline tests
+    runs-on: lab-amd64
+    container:
+      image: docker.io/archlinux/archlinux:base-devel      # Arch, where he runs; the lab keeps a copy of Docker Hub's
+    timeout-minutes: 30
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git desktop-file-utils poppler python-pip python-psutil python-yaml python-numpy python-pillow python-scipy >/dev/null
+      # No action, so nothing of this comes from GitHub. The token is used for this fetch and kept nowhere.
+      - &checkout
+        name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          umask 022
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          auth="Authorization: Basic $(printf 'forge:%s' "$TOKEN" | base64 -w0)"
+          git -c "http.extraHeader=$auth" fetch -q --no-tags "$FORGE_INTERNAL_URL/$REPO.git" "$REF" "+refs/heads/$MAIN:refs/remotes/origin/$MAIN"
+          git checkout -q --detach "$SHA" || { echo "::error::$SHA is not on $REF any more: this run tested nothing"; exit 1; }
+          git log -1 --format="%H $REF %s"
+          echo "BASE=$(git merge-base "origin/$MAIN" HEAD)" >> "$GITHUB_ENV"
+      - name: Python packages
+        run: python3 -m pip install --quiet --break-system-packages --root-user-action=ignore 'bashlex==0.18' 'mcp>=2.3,<3' 'uvicorn>=0.54'
+      - name: Compile
+        run: python3 -m compileall -q holo tools lib evals
+      # The same tests as .github/workflows/tests.yml, but for the two its top names. A new one there comes here too.
+      - name: Tests
+        run: |
+          set -uo pipefail
+          failed=()
+          for test in devflow privacy-guard package-restartd mcp-lan plugin-systems media briefing-alerts claude attach \
+                      talk docs-tools speech-text local-voice memory-versions memory draft-scope mcp \
+                      launcher-verbs launcher-unit launcher-entries "shift --transcript"; do
+            read -r name flag <<< "$test"
+            echo "::group::$test"
+            python3 "tools/test-$name.py" ${flag:+"$flag"} || failed+=("$name")
+            echo "::endgroup::"
+          done
+          (( ${#failed[@]} == 0 )) || { echo "::error::failed: ${failed[*]}"; exit 1; }
+      - name: Media list is whole
+        run: |
+          python3 -m unittest discover -s tools/media -p 'test_*.py'
+          python3 tools/media/media.py check
+          python3 tools/media/media.py status
+      - name: Re-run helper tests, and no image from Docker Hub at GitHub
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_rerun_stopped.py'
+          python3 .github/scripts/image_pulls.py lint
+
+  package:
+    name: The package builds and passes its check
+    runs-on: lab-amd64
+    container:
+      image: docker.io/archlinux/archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git >/dev/null
+      - *checkout
+      # As packages.yml's `build` at GitHub: nothing is signed or published, and only for a change to what goes into it.
+      - name: makepkg (build, check(), package)
+        run: |
+          set -euo pipefail
+          if git diff --quiet "$BASE" HEAD -- holo assets evals tools lib skills voices requirements bin packaging VERSION '*.json' 'LICENSE-*' .github/workflows/packages.yml .forgejo; then
+            echo "nothing of the package changed"; exit 0
+          fi
+          packaging/ci/prepare-container.sh "$PWD"
+          sudo -u builder bash -c '
+            set -euo pipefail
+            PKGDEST=$(mktemp -d)
+            export PKGDEST
+            for d in packaging/*/; do
+              [[ -f $d/PKGBUILD ]] || continue
+              cd "$d"
+              mapfile -t need < <(makepkg --printsrcinfo | awk -F" = " "/^\t(makedepends|checkdepends) = / { print \$2 }" | sort -u)
+              [[ ${#need[@]} -eq 0 ]] || sudo pacman -S --noconfirm --needed "${need[@]}" >/dev/null
+              makepkg --nodeps --noconfirm --force
+              ls -l "$PKGDEST"
+              cd - >/dev/null
+            done'
+      - name: What it used
+        if: always()
+        run: grep -s . /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.max || true
