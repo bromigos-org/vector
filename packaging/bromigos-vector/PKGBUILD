@@ -65,7 +65,7 @@ check() {
   # (standard library only; .github/workflows/tests.yml doesn't run it yet)
   python tools/test-shift-file.py
   # a draft's extras become suggestions: only his request reaches a stand-in lead
-  # (standard library only; .github/workflows/tests.yml doesn't run it yet)
+  # (standard library only)
   python tools/test-draft-suggestions.py
 }
 

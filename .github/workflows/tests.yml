@@ -93,6 +93,17 @@ jobs:
       - name: Drafts keep to your words (the draft scope check, offline, no socket)
         run: python3 tools/test-draft-scope.py
 
+      - name: What the scope check took out of a draft comes back as suggestions, through the tool too, and the review of it
+        run: |
+          python3 tools/test-draft-suggestions.py
+          python3 tools/test-draft-tool.py
+          python3 tools/test-draft-review.py
+
+      - name: A ticket shown in a call, and on his event feed
+        run: |
+          python3 tools/test-shift-show.py
+          python3 tools/test-call-ticket.py
+
       # The SDK isn't in the job's packages above; the test pins the same range as the brain's venv
       - name: MCP (2026-07-28 and the older handshake, over HTTP and stdio; every act tool's hints)
         run: |
